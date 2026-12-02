@@ -102,15 +102,16 @@ async def get_referral(user_id):
     data = await rows("referrals", referred_id=int(user_id))
     return data[0] if data else None
 
-async def create_referral(referrer_id, referred_id, komisi=600, status="pending"):
+async def create_referral(referrer_id, referred_id, komisi=800, status="pending"):
     return await _run(lambda: _db.table("referrals").insert({
         "referrer_id": int(referrer_id), "referred_id": int(referred_id),
         "komisi": int(komisi), "status": status
     }).execute().data[0])
 
-async def create_withdraw(user_id, amount, nomor_dana):
-    return await _run(lambda: _db.rpc("create_withdraw", {
-        "p_user_id": int(user_id), "p_amount": int(amount), "p_nomor": nomor_dana
+async def create_withdraw(user_id, amount, nomor_dana, method="DANA"):
+    return await _run(lambda: _db.rpc("create_withdraw_v2", {
+        "p_user_id": int(user_id), "p_amount": int(amount),
+        "p_nomor": nomor_dana, "p_method": method
     }).execute().data)
 
 async def get_pending_withdraws():
@@ -143,6 +144,21 @@ async def get_voucher(code):
 
 async def claim_voucher(user_id, code):
     return await _run(lambda: _db.rpc("claim_voucher", {"p_user_id": int(user_id), "p_code": code.upper()}).execute().data)
+
+async def create_reward_code(code, nominal, max_pakai, expired_at, admin_id):
+    payload = {
+        "kode": code.upper(), "nominal": int(nominal),
+        "max_pakai": int(max_pakai), "expired_at": expired_at,
+        "dibuat_oleh": int(admin_id)
+    }
+    return await _run(lambda: _db.table("reward_codes").insert(payload).execute().data[0])
+
+
+async def claim_reward_code(user_id, code):
+    return await _run(lambda: _db.rpc("claim_reward_code", {
+        "p_user_id": int(user_id), "p_code": code.upper()
+    }).execute().data)
+
 
 async def get_user_vouchers(user_id):
     return await rows("user_vouchers", user_id=int(user_id), status="aktif")
@@ -183,3 +199,133 @@ async def complete_referral_if_eligible(user_id):
 
 async def set_task_status(task_id, status):
     return await _run(lambda: _db.table("tasks").update({"status": status}).eq("id", str(task_id)).execute().data)
+
+
+# Tugas tetap RyzzCuan
+async def get_fixed_task_history(user_id):
+    def call():
+        return _db.table("fixed_task_submissions").select("task_key,status").eq("user_id", int(user_id)).execute().data or []
+    return await _run(call)
+
+
+async def get_fixed_tasks_enabled():
+    def call():
+        rows_ = (_db.table("bot_settings").select("value")
+                 .eq("key", "fixed_tasks_enabled").limit(1).execute().data or [])
+        return rows_[0]["value"].lower() == "true" if rows_ else True
+    return await _run(call)
+
+
+async def set_fixed_tasks_enabled(enabled):
+    value = "true" if enabled else "false"
+    return await _run(lambda: _db.table("bot_settings").upsert({
+        "key": "fixed_tasks_enabled", "value": value
+    }, on_conflict="key").execute().data)
+
+
+async def submit_fixed_task(task_key, user_id, reward, photo_id, proof_text):
+    def call():
+        return _db.rpc("submit_fixed_task", {
+            "p_task_key": str(task_key), "p_user_id": int(user_id),
+            "p_reward": int(reward), "p_photo": str(photo_id),
+            "p_text": str(proof_text or "")
+        }).execute().data
+    return await _run(call)
+
+
+async def get_fixed_task_submission(submission_id):
+    data = await rows("fixed_task_submissions", id=str(submission_id))
+    return data[0] if data else None
+
+
+async def review_fixed_task_submission(submission_id, status, reviewer_id, reason=None):
+    def call():
+        return _db.rpc("review_fixed_task_submission", {
+            "p_submission_id": str(submission_id), "p_status": str(status),
+            "p_reviewer_id": int(reviewer_id), "p_reason": reason
+        }).execute().data
+    return await _run(call)
+
+
+# Deposit QRIS kedaluwarsa dan penghapusan riwayat yang belum dibayar
+async def set_qris_message_id(tx_id, message_id):
+    return await _run(lambda: _db.table("transactions").update({
+        "qris_message_id": int(message_id)
+    }).eq("id", str(tx_id)).execute().data)
+
+
+async def get_expired_unpaid_deposits(cutoff_iso):
+    def call():
+        return (_db.table("transactions").select("*")
+                .eq("jenis", "deposit").eq("status", "menunggu_bukti")
+                .lt("created_at", cutoff_iso).execute().data or [])
+    return await _run(call)
+
+
+async def delete_transaction(tx_id):
+    return await _run(lambda: _db.table("transactions").delete().eq("id", str(tx_id)).execute().data)
+
+
+async def get_user_deposit_history(user_id, limit=20):
+    def call():
+        return (_db.table("transactions").select("id,jumlah,status,created_at,keterangan")
+                .eq("user_id", int(user_id)).eq("jenis", "deposit")
+                .order("created_at", desc=True).limit(limit).execute().data or [])
+    return await _run(call)
+
+
+async def get_user_submission_history(user_id, limit=30):
+    def call():
+        regular = (_db.table("submissions").select("id,task_id,status,created_at")
+                   .eq("user_id", int(user_id)).execute().data or [])
+        fixed = (_db.table("fixed_task_submissions").select("id,task_key,status,created_at")
+                 .eq("user_id", int(user_id)).execute().data or [])
+        for row in fixed:
+            row["fixed_task"] = True
+        combined = regular + fixed
+        combined.sort(key=lambda row: row.get("created_at") or "", reverse=True)
+        return combined[:limit]
+    return await _run(call)
+
+
+async def get_daily_referral_leaderboard(day_start_iso, day_end_iso, limit=50):
+    def call():
+        rows_ = (_db.table("referrals").select("referrer_id,referred_id")
+                 .gte("created_at", day_start_iso).lt("created_at", day_end_iso)
+                 .execute().data or [])
+        counts = {}
+        for row in rows_:
+            uid = int(row["referrer_id"])
+            counts[uid] = counts.get(uid, 0) + 1
+        ordered = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+        qualified = [(uid, count) for uid, count in ordered if count >= 10]
+        prizes = {uid: (5000 if rank == 1 else 3000 if rank == 2 else 1500)
+                  for rank, (uid, _) in enumerate(qualified[:3], 1)}
+        return [
+            {"user_id": uid, "count": count, "qualified": count >= 10,
+             "eligible_rank": next((rank for rank, (q_uid, _) in enumerate(qualified, 1) if q_uid == uid), None),
+             "prize": prizes.get(uid, 0)}
+            for uid, count in ordered[:limit]
+        ]
+    return await _run(call)
+
+
+async def award_daily_referral_leaderboard(day_iso):
+    return await _run(lambda: _db.rpc("award_daily_referral_leaderboard", {
+        "p_day": day_iso
+    }).execute().data)
+
+
+
+async def get_user_activity_stats(user_id):
+    def call():
+        refs = (_db.table("referrals").select("referred_id")
+                .eq("referrer_id", int(user_id)).execute().data or [])
+        regular = (_db.table("submissions").select("id")
+                   .eq("user_id", int(user_id)).eq("status", "approved")
+                   .execute().data or [])
+        fixed = (_db.table("fixed_task_submissions").select("id")
+                 .eq("user_id", int(user_id)).eq("status", "approved")
+                 .execute().data or [])
+        return {"referrals": len(refs), "completed_tasks": len(regular) + len(fixed)}
+    return await _run(call)
