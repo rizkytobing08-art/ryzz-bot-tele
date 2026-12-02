@@ -394,8 +394,13 @@ async def task_confirm_cb(update, context):
     if not d:
         await q.message.reply_text("Sesi pembuatan tugas kedaluwarsa.")
         return
+    free_task = bool(is_admin(q.from_user.id))
+    if not free_task:
+        saldo = await db.get_saldo(q.from_user.id)
+        if saldo < int(d["grand"]):
+            await q.message.reply_text("Saldo tidak cukup silahkan deposit 💰")
+            return
     try:
-        free_task = bool(is_admin(q.from_user.id))
         if not free_task:
             await db.kurang_saldo(q.from_user.id, d["grand"])
         payload = {k: d[k] for k in ("owner_id", "platform", "jenis_tugas", "title", "link", "cara", "bukti_perlu", "harga", "kuota", "sisa_kuota")}
@@ -409,7 +414,11 @@ async def task_confirm_cb(update, context):
         await q.message.reply_text("Tugas admin berhasil dibuat tanpa tagihan advertiser." if free_task else "Tugas berhasil dibuat dan saldo dipotong.")
     except Exception as e:
         log.exception("task payment")
-        await q.message.reply_text(f"Gagal membuat tugas: {str(e)[:180]}. Periksa saldo dan coba lagi.")
+        error_text = str(e).lower()
+        if any(word in error_text for word in ("saldo tidak cukup", "insufficient balance", "insufficient funds", "saldo kurang")):
+            await q.message.reply_text("Saldo tidak cukup silahkan deposit 💰")
+        else:
+            await q.message.reply_text("Terjadi kendala saat membuat tugas. Silakan coba lagi atau hubungi admin.")
 
 
 async def deposit_menu(update, context):
