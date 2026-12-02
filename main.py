@@ -105,9 +105,9 @@ async def menu_router(update, context):
         for t in tasks[:15]:
             if int(t["owner_id"]) == uid:
                 continue
-            msg = (decor("📌 TUGAS TERSEDIA") + f"\\n**{t['title']}**\\nPlatform: {t['platform']}\\n"
-                   f"Harga: {rupiah(t['harga'])}\\nKuota: {t['sisa_kuota']}\\nCara: {t['cara']}\\n"
-                   f"Bukti: {t['bukti_perlu']}\\nLink: {t['link']}")
+            msg = (decor("📌 TUGAS TERSEDIA") + f"\n**{t['title']}**\nPlatform: {t['platform']}\n"
+                   f"Harga: {rupiah(t['harga'])}\nKuota: {t['sisa_kuota']}\nCara: {t['cara']}\n"
+                   f"Bukti: {t['bukti_perlu']}\nLink: {t['link']}")
             await update.message.reply_text(msg, parse_mode="Markdown",
                 reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⚡ AMBIL", callback_data=f"take:{t['id']}")]]))
             shown += 1
@@ -205,10 +205,10 @@ async def proof_handler(update, context):
             ]])
             await context.bot.send_photo(
                 config.FIXED_TASK_ADMIN_ID, photo,
-                caption=(f"📥 BUKTI TUGAS TETAP BARU\\nTugas: {task['title']}\\n"
-                         f"Pengguna: @{update.effective_user.username or '-'}\\n"
-                         f"ID Telegram: {update.effective_user.id}\\n"
-                         f"Reward jika disetujui: {rupiah(reward)}\\n"
+                caption=(f"📥 BUKTI TUGAS TETAP BARU\nTugas: {task['title']}\n"
+                         f"Pengguna: @{update.effective_user.username or '-'}\n"
+                         f"ID Telegram: {update.effective_user.id}\n"
+                         f"Reward jika disetujui: {rupiah(reward)}\n"
                          f"Keterangan: {caption or '-'}"),
                 reply_markup=kb
             )
@@ -223,7 +223,7 @@ async def proof_handler(update, context):
         owner = int(task["owner_id"])
         kb = InlineKeyboardMarkup([[InlineKeyboardButton("✅ APPROVE", callback_data=f"review:approve:{result}"),
                                     InlineKeyboardButton("❌ REJECT", callback_data=f"review:reject:{result}")]])
-        await context.bot.send_photo(owner, photo, caption=f"📥 SUBMISSION BARU\\nTugas: {task['title']}\\nWorker: @{update.effective_user.username or '-'} ({update.effective_user.id})\\nBukti: {caption}", reply_markup=kb)
+        await context.bot.send_photo(owner, photo, caption=f"📥 SUBMISSION BARU\nTugas: {task['title']}\nWorker: @{update.effective_user.username or '-'} ({update.effective_user.id})\nBukti: {caption}", reply_markup=kb)
     except Exception as e:
         log.exception("submission failed")
         await update.message.reply_text(f"Gagal mengirim bukti: {str(e)[:180]}")
