@@ -108,9 +108,10 @@ async def create_referral(referrer_id, referred_id, komisi=600, status="pending"
         "komisi": int(komisi), "status": status
     }).execute().data[0])
 
-async def create_withdraw(user_id, amount, nomor_dana):
-    return await _run(lambda: _db.rpc("create_withdraw", {
-        "p_user_id": int(user_id), "p_amount": int(amount), "p_nomor": nomor_dana
+async def create_withdraw(user_id, amount, nomor_dana, method="DANA"):
+    return await _run(lambda: _db.rpc("create_withdraw_v2", {
+        "p_user_id": int(user_id), "p_amount": int(amount),
+        "p_nomor": nomor_dana, "p_method": method
     }).execute().data)
 
 async def get_pending_withdraws():
@@ -143,6 +144,21 @@ async def get_voucher(code):
 
 async def claim_voucher(user_id, code):
     return await _run(lambda: _db.rpc("claim_voucher", {"p_user_id": int(user_id), "p_code": code.upper()}).execute().data)
+
+async def create_reward_code(code, nominal, max_pakai, expired_at, admin_id):
+    payload = {
+        "kode": code.upper(), "nominal": int(nominal),
+        "max_pakai": int(max_pakai), "expired_at": expired_at,
+        "dibuat_oleh": int(admin_id)
+    }
+    return await _run(lambda: _db.table("reward_codes").insert(payload).execute().data[0])
+
+
+async def claim_reward_code(user_id, code):
+    return await _run(lambda: _db.rpc("claim_reward_code", {
+        "p_user_id": int(user_id), "p_code": code.upper()
+    }).execute().data)
+
 
 async def get_user_vouchers(user_id):
     return await rows("user_vouchers", user_id=int(user_id), status="aktif")
