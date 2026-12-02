@@ -156,7 +156,7 @@ async def history_redeem_router(update, context):
     try:
         if text == "🎟️ KODE PENUKARAN":
             await update.message.reply_text(
-                f"{decor('🎟️ KODE REDEEM')}\\n\\n"
+                f"{decor('🎟️ KODE REDEEM')}\n\n"
                 "Kode redeem belum tersedia. Coba lagi nanti."
             )
         elif text == "📥 RIWAYAT DEPOSIT":
@@ -168,12 +168,12 @@ async def history_redeem_router(update, context):
                 "menunggu_bukti": "Menunggu bukti transfer",
             }
             lines = [
-                f"✦ {rupiah(x.get('jumlah', 0))} | {labels.get(x.get('status'), x.get('status', '-'))}\\n"
+                f"✦ {rupiah(x.get('jumlah', 0))} | {labels.get(x.get('status'), x.get('status', '-'))}\n"
                 f"  {str(x.get('created_at') or '-')[:16]}"
                 for x in txs
             ]
-            body = "\\n\\n".join(lines) if lines else "Belum ada riwayat yang berlaku."
-            await update.message.reply_text(f"{decor('📥 RIWAYAT DEPOSIT')}\\n\\n{body}")
+            body = "\n\n".join(lines) if lines else "Belum ada riwayat yang berlaku."
+            await update.message.reply_text(f"{decor('📥 RIWAYAT DEPOSIT')}\n\n{body}")
         elif text == "📤 RIWAYAT PENARIKAN":
             txs = await db.get_user_withdraw_history(uid, 20)
             labels = {
@@ -182,12 +182,12 @@ async def history_redeem_router(update, context):
                 "rejected": "Ditolak",
             }
             lines = [
-                f"✦ {rupiah(x.get('jumlah', 0))} | {labels.get(x.get('status'), x.get('status', '-'))}\\n"
+                f"✦ {rupiah(x.get('jumlah', 0))} | {labels.get(x.get('status'), x.get('status', '-'))}\n"
                 f"  {str(x.get('created_at') or '-')[:16]}"
                 for x in txs
             ]
-            body = "\\n\\n".join(lines) if lines else "Belum ada riwayat yang berlaku."
-            await update.message.reply_text(f"{decor('📤 RIWAYAT PENARIKAN')}\\n\\n{body}")
+            body = "\n\n".join(lines) if lines else "Belum ada riwayat yang berlaku."
+            await update.message.reply_text(f"{decor('📤 RIWAYAT PENARIKAN')}\n\n{body}")
     except Exception:
         log.exception("Gagal memproses menu %r untuk user %s", text, uid)
         await update.message.reply_text("Maaf, menu belum dapat dimuat. Coba lagi sebentar.")
