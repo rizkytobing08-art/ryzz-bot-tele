@@ -284,3 +284,73 @@ revoke all on function public.submit_fixed_task(text, bigint, bigint, text, text
 revoke all on function public.review_fixed_task_submission(uuid, text, bigint, text) from public, anon, authenticated;
 grant execute on function public.submit_fixed_task(text, bigint, bigint, text, text) to service_role;
 grant execute on function public.review_fixed_task_submission(uuid, text, bigint, text) to service_role;
+
+
+-- Deposit QRIS: hapus transaksi yang tidak dibayar setelah 15 menit.
+alter table public.transactions
+    add column if not exists qris_message_id bigint;
+
+-- Bonus leaderboard referral harian: masing-masing peringkat 1-3 menerima Rp5.000.
+create table if not exists public.daily_referral_leaderboard_rewards (
+    id uuid primary key default gen_random_uuid(),
+    reward_date date not null,
+    user_id bigint not null references public.users(id),
+    referral_count integer not null,
+    rank_position integer not null check (rank_position between 1 and 3),
+    reward_amount bigint not null default 5000,
+    created_at timestamptz not null default now(),
+    unique (reward_date, user_id),
+    unique (reward_date, rank_position)
+);
+
+create or replace function public.award_daily_referral_leaderboard(p_day date)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_awarded integer := 0;
+begin
+    with counts as (
+        select referrer_id as user_id, count(*)::integer as referral_count
+        from referrals
+        where created_at >= p_day::timestamptz
+          and created_at < (p_day + 1)::timestamptz
+        group by referrer_id
+    ),
+    ranked as (
+        select user_id, referral_count,
+               row_number() over (order by referral_count desc, user_id asc)::integer as rank_position
+        from counts
+        where referral_count > 0
+    ),
+    inserted as (
+        insert into daily_referral_leaderboard_rewards
+            (reward_date, user_id, referral_count, rank_position, reward_amount)
+        select p_day, user_id, referral_count, rank_position, 5000
+        from ranked
+        where rank_position <= 3
+        on conflict do nothing
+        returning user_id, reward_amount, rank_position
+    ),
+    credited as (
+        update users u
+        set saldo = coalesce(u.saldo, 0) + i.reward_amount
+        from inserted i
+        where u.id = i.user_id
+        returning u.id, i.reward_amount, i.rank_position
+    )
+    insert into transactions(user_id, jenis, jumlah, keterangan, status)
+    select id, 'daily_referral_bonus', reward_amount,
+           'Bonus leaderboard referral harian peringkat ' || rank_position || ' tanggal ' || p_day,
+           'approved'
+    from credited;
+
+    get diagnostics v_awarded = row_count;
+    return v_awarded;
+end;
+$$;
+
+revoke all on function public.award_daily_referral_leaderboard(date) from public, anon, authenticated;
+grant execute on function public.award_daily_referral_leaderboard(date) to service_role;
