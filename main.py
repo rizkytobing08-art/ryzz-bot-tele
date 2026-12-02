@@ -163,7 +163,11 @@ async def menu_router(update, context):
                 reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⚡ AMBIL", callback_data=f"take:{t['id']}")]]))
             shown += 1
         if not available_fixed and shown == 0:
-            await update.message.reply_text("Kamu sudah mengirim semua tugas tetap yang tersedia dan belum ada tugas lain. Terima kasih! ✨", reply_markup=keyboard())
+            if not fixed_enabled:
+                empty_text = "Tugas tetap sedang dihentikan sementara oleh admin dan belum ada tugas lain yang tersedia."
+            else:
+                empty_text = "Kamu sudah mengirim semua tugas tetap yang tersedia dan belum ada tugas lain. Terima kasih! ✨"
+            await update.message.reply_text(empty_text, reply_markup=keyboard())
     elif text == "💎 BUAT TUGAS":
         context.user_data.clear()
         await update.message.reply_text(decor("📝 BUAT TUGAS BARU") + "\n🌐 Pilih platform dan jenis aktivitas. Setelah itu kirim link atau username tujuan sesuai pesanan promosi kamu; bayaran dan kuota diatur otomatis.",
