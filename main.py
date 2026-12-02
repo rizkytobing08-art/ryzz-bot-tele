@@ -141,9 +141,19 @@ async def menu_router(update, context):
     elif text == "📋 RIWAYAT TUGAS":
         subs = await db.get_user_submission_history(uid, 30)
         lines = []
+        fixed_titles = {
+            "tiktok_follow": "Follow TikTok",
+            "instagram_follow": "Follow Instagram",
+            "telegram_group": "Join Grup Marketplace Ryzz",
+            "telegram_testimony": "Join Channel Testimony Ryzz",
+            "telegram_infocuan": "Join Channel Info Cuan Ryzz",
+        }
         for sub in subs:
-            task = await db.get_task(sub["task_id"])
-            title = task["title"] if task else "Tugas " + str(sub["task_id"])
+            if sub.get("fixed_task"):
+                title = fixed_titles.get(sub["task_key"], "Tugas tetap")
+            else:
+                task = await db.get_task(sub["task_id"])
+                title = task["title"] if task else "Tugas " + str(sub["task_id"])
             status = {"approved": "Diterima", "rejected": "Ditolak", "pending": "Belum diterima (menunggu admin)"}.get(sub["status"], sub["status"])
             lines.append("• " + title + " — " + status)
         await update.message.reply_text(decor("📋 RIWAYAT TUGAS") + "\n" + ("\n".join(lines) or "Belum ada riwayat tugas."))
