@@ -361,6 +361,16 @@ update public.referrals
 set komisi = 800
 where status = 'pending';
 
+-- Backfill akun lama yang sudah memiliki referral_by tetapi belum tercatat di referrals.
+insert into public.referrals(referrer_id, referred_id, komisi, status, created_at)
+select u.referral_by, u.id, 800, 'pending', coalesce(u.created_at, now())
+from public.users u
+where u.referral_by is not null
+  and u.referral_by <> u.id
+  and not exists (
+      select 1 from public.referrals r where r.referred_id = u.id
+  );
+
 -- Buat catatan referral otomatis ketika akun baru dibuat dari link ref_...
 create or replace function public.create_referral_for_new_user()
 returns trigger
