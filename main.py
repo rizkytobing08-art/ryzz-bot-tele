@@ -957,9 +957,11 @@ async def deposit_cb(update, context):
     await q.answer()
     if not await callback_access(q, context):
         return
-    val = q.data.split(":", 1)[1]
+    parts = q.data.split(":")
+    val = parts[1] if len(parts) > 1 else ""
+    callback_txid = parts[2] if len(parts) > 2 else None
     if val == "paid":
-        txid = context.user_data.get("deposit_tx")
+        txid = callback_txid or context.user_data.get("deposit_tx")
         tx = await db.get_transaction(txid) if txid else None
         if not tx or int(tx["user_id"]) != q.from_user.id or tx.get("status") != "menunggu_bukti":
             await q.message.reply_text("Sesi deposit tidak aktif. Silakan buat deposit baru.")
@@ -971,13 +973,26 @@ async def deposit_cb(update, context):
         )
         return
     if val == "cancel":
-        txid = context.user_data.get("deposit_tx")
+        txid = callback_txid or context.user_data.get("deposit_tx")
         tx = await db.get_transaction(txid) if txid else None
-        if tx and int(tx["user_id"]) == q.from_user.id and tx.get("status") == "menunggu_bukti":
-            await db.delete_transaction(txid)
-        for key in ("deposit_tx", "deposit_state"):
-            context.user_data.pop(key, None)
-        await q.message.reply_text("✦ Deposit dibatalkan. Kamu bisa membuat pengajuan baru kapan saja.")
+        if not tx:
+            unpaid = await db.get_unpaid_deposits_for_user(q.from_user.id)
+            tx = unpaid[0] if unpaid else None
+            txid = tx.get("id") if tx else None
+        if tx and int(tx["user_id"]) == q.from_user.id and tx.get("jenis") == "deposit" and tx.get("status") == "menunggu_bukti":
+            await db.cancel_deposit(txid, q.from_user.id)
+            if tx.get("qris_message_id"):
+                try:
+                    await context.bot.delete_message(q.from_user.id, int(tx["qris_message_id"]))
+                except TelegramError:
+                    pass
+            for key in ("deposit_tx", "deposit_state"):
+                context.user_data.pop(key, None)
+            await q.message.reply_text("✦ Deposit berhasil dibatalkan. Kamu sekarang bisa langsung membuat deposit baru.")
+        elif tx and int(tx.get("user_id", 0)) == q.from_user.id and tx.get("status") == "pending":
+            await q.message.reply_text("✦ Bukti deposit sudah dikirim dan sedang menunggu pemeriksaan admin. Hubungi admin jika perlu pembatalan.")
+        else:
+            await q.message.reply_text("✦ Tidak ada deposit aktif yang perlu dibatalkan. Kamu bisa membuat deposit baru.")
         try:
             await q.edit_message_reply_markup(None)
         except TelegramError:
@@ -1053,8 +1068,8 @@ async def create_deposit(q,context,amount):
                         "Jika tidak jadi, tekan BATALKAN."
                     ),
                     reply_markup=InlineKeyboardMarkup([[
-                        InlineKeyboardButton("✅ SUDAH BAYAR", callback_data="dep:paid"),
-                        InlineKeyboardButton("✖ BATALKAN", callback_data="dep:cancel")
+                        InlineKeyboardButton("✅ SUDAH BAYAR", callback_data=f"dep:paid:{tx['id']}"),
+                        InlineKeyboardButton("✖ BATALKAN", callback_data=f"dep:cancel:{tx['id']}")
                     ]])
                 )
             await db.set_qris_message_id(tx["id"], qris_msg.message_id)
