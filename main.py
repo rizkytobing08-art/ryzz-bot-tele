@@ -189,89 +189,195 @@ async def proof_handler(update, context):
         await update.message.reply_text(f"Gagal mengirim bukti: {str(e)[:180]}")
 
 PLATFORM_TYPES = {
-    "TikTok": ["Follow","Like","Komen","Share","Nonton"],
-    "Instagram": ["Follow","Like","Komen","Save"],
-    "Telegram": ["Join Group/Channel","Join + Komen"],
-    "WhatsApp": ["Join Group","Chat","Save Nomor"],
+    "TikTok": ["Follow", "Like", "Komen", "Share", "Nonton"],
+    "Instagram": ["Follow", "Like", "Komen", "Save"],
+    "Telegram": ["Join Group/Channel", "Join + Komen"],
+    "WhatsApp": ["Join Group", "Chat", "Save Nomor"],
 }
+
+
+def build_task_guide(platform, task_type, link, reward):
+    """Buat instruksi tugas terformat otomatis berdasarkan platform dan jenis tugas."""
+    key = task_type.lower()
+    templates = {
+        "like": ("Berikan ❤️ Like pada konten yang diberikan.", [
+            "Tap link tugas, lalu buka konten yang dimaksud.",
+            "Pastikan kamu login dengan akun asli milikmu.",
+            "Tap ikon ❤️ Like sampai berubah aktif/merah.",
+            "Jangan batalkan Like setelah mengirim bukti."
+        ], "Screenshot konten dengan ikon Like terlihat aktif/merah."),
+        "follow": (f"Ikuti akun {platform} yang diberikan melalui link tugas.", [
+            "Tap link tugas dan buka profil akun yang dimaksud.",
+            "Pastikan nama akun sesuai dengan tujuan tugas.",
+            "Tap tombol Follow/Ikuti sampai status berubah menjadi Following/Diikuti.",
+            "Jangan berhenti mengikuti akun setelah mengirim bukti."
+        ], "Screenshot profil yang menunjukkan status Following/Diikuti."),
+        "komen": ("Berikan komentar yang relevan pada konten yang diberikan.", [
+            "Tap link tugas dan buka konten yang dimaksud.",
+            "Baca konten sebelum menulis komentar.",
+            "Tulis komentar yang sopan, relevan, dan sesuai ketentuan platform.",
+            "Kirim komentar satu kali dan jangan menghapusnya."
+        ], "Screenshot komentar yang sudah berhasil tampil pada konten."),
+        "share": ("Bagikan konten yang diberikan melalui fitur Share.", [
+            "Tap link tugas dan buka konten yang dimaksud.",
+            "Tap tombol Share/Bagikan.",
+            "Pilih tujuan berbagi yang diizinkan oleh tugas.",
+            "Pastikan proses berbagi berhasil."
+        ], "Screenshot yang menunjukkan proses atau hasil Share berhasil."),
+        "nonton": ("Tonton video yang diberikan sampai selesai.", [
+            "Tap link tugas dan buka video.",
+            "Pastikan video diputar dari akun milikmu.",
+            "Tonton video sampai selesai tanpa mempercepat secara tidak wajar.",
+            "Jangan tutup video sebelum selesai."
+        ], "Screenshot video setelah selesai ditonton."),
+        "save": ("Simpan konten yang diberikan menggunakan fitur Save.", [
+            "Tap link tugas dan buka konten.",
+            "Tap ikon Save/Simpan sampai statusnya aktif.",
+            "Pastikan konten tersimpan di akunmu.",
+            "Jangan menghapus simpanan sebelum bukti diperiksa."
+        ], "Screenshot konten dengan status Save/Simpan aktif."),
+        "join group/channel": ("Bergabung ke grup atau channel Telegram melalui link.", [
+            "Tap link tugas dan buka grup/channel Telegram.",
+            "Periksa nama grup/channel agar tidak salah tujuan.",
+            "Tap Join/Bergabung.",
+            "Pastikan status akun sudah menjadi anggota."
+        ], "Screenshot halaman grup/channel yang menunjukkan kamu sudah bergabung."),
+        "join + komen": ("Bergabung ke komunitas Telegram dan kirim komentar sesuai konteks.", [
+            "Tap link tugas dan buka grup/channel Telegram.",
+            "Tap Join/Bergabung dan tunggu sampai berhasil.",
+            "Kirim komentar yang sopan dan relevan jika kolom komentar tersedia.",
+            "Jangan keluar dari grup/channel setelah mengirim bukti."
+        ], "Screenshot status sudah bergabung dan komentar yang telah dikirim."),
+        "chat": ("Kirim pesan sesuai konteks yang tercantum pada tujuan tugas.", [
+            "Tap link tugas dan buka percakapan yang dimaksud.",
+            "Periksa tujuan chat sebelum mengirim pesan.",
+            "Kirim pesan yang sopan dan sesuai konteks.",
+            "Jangan mengirim spam atau pesan berulang."
+        ], "Screenshot pesan yang berhasil terkirim dengan informasi sensitif disamarkan."),
+        "save nomor": ("Simpan nomor WhatsApp yang diberikan pada tugas.", [
+            "Buka link atau nomor tujuan tugas.",
+            "Tambahkan nomor tersebut ke kontak dengan nama yang sesuai.",
+            "Simpan kontak pada perangkatmu.",
+            "Pastikan kontak muncul di daftar kontak."
+        ], "Screenshot kontak yang sudah tersimpan; samarkan data pribadi lain."),
+    }
+    description, steps, evidence = templates.get(key, (
+        f"Selesaikan aktivitas {task_type} pada {platform} melalui link tugas.",
+        [
+            "Tap link tugas dan buka halaman tujuan.",
+            "Pastikan akun yang digunakan adalah akun asli milikmu.",
+            f"Lakukan aktivitas {task_type} sampai benar-benar selesai.",
+            "Jangan membatalkan hasil aktivitas setelah mengirim bukti."
+        ],
+        "Screenshot asli yang memperlihatkan hasil aktivitas selesai."
+    ))
+    steps_text = "\n".join(f"{i}️⃣ {step}" for i, step in enumerate(steps, 1))
+    return (
+        f"✦ ╭─「 🧭 𝗖𝗔𝗥𝗔 𝗣𝗘𝗡𝗚𝗘𝗥𝗝𝗔𝗔𝗡 」─╮ ✦\n"
+        "◆━━━━━━━━━━━━━━━━━━◆\n\n"
+        f"📌 {task_type} {platform}\n"
+        f"💰 Bayaran: {rupiah(reward)} per tugas\n\n"
+        "📝 Deskripsi Tugas\n"
+        f"{description}\n\n"
+        "🧭 Langkah-langkah\n"
+        f"{steps_text}\n\n"
+        "📸 Bukti yang harus dikirim\n"
+        f"{evidence}\n\n"
+        "⚠️ 𝗣𝗘𝗥𝗔𝗧𝗨𝗥𝗔𝗡\n"
+        "• Kerjakan sesuai instruksi tugas.\n"
+        "• Gunakan akun asli milik sendiri.\n"
+        "• Dilarang mengirim bukti palsu atau hasil edit.\n"
+        "• Dilarang memakai screenshot yang sama berulang kali.\n"
+        "• Jangan kirim bukti sebelum tugas benar-benar selesai.\n"
+        "• Bukti tidak sesuai ketentuan dapat ditolak.\n\n"
+        "🔗 Link tugas\n"
+        f"{link}\n\n"
+        "💎 RYZZ CUAN — kerjakan tugas, kumpulkan saldo!"
+    )
+
+
 async def platform_cb(update, context):
-    q=update.callback_query; await q.answer()
-    if not await callback_access(q, context): return
-    p=q.data.split(":",1)[1]; context.user_data["taskdraft"]={"platform":p}
-    opts=PLATFORM_TYPES[p]
-    rows_k=[[InlineKeyboardButton(x,callback_data=f"type:{x}") for x in opts[i:i+2]] for i in range(0,len(opts),2)]
-    await q.message.reply_text("Pilih jenis tugas:",reply_markup=InlineKeyboardMarkup(rows_k))
+    q = update.callback_query
+    await q.answer()
+    if not await callback_access(q, context):
+        return
+    platform = q.data.split(":", 1)[1]
+    context.user_data["taskdraft"] = {"platform": platform}
+    options = PLATFORM_TYPES[platform]
+    rows_k = [
+        [InlineKeyboardButton(x, callback_data=f"type:{x}") for x in options[i:i + 2]]
+        for i in range(0, len(options), 2)
+    ]
+    await q.message.reply_text("Pilih jenis aktivitas tugas. Setelah itu kamu cukup kirim link:", reply_markup=InlineKeyboardMarkup(rows_k))
+
 
 async def type_cb(update, context):
-    q=update.callback_query; await q.answer()
-    if not await callback_access(q, context): return
-    context.user_data["taskdraft"]["jenis_tugas"]=q.data.split(":",1)[1]
-    context.user_data["task_state"]="link"
-    await q.message.reply_text("Kirim link tugas:")
-async def task_text_handler(update, context):
-    state = context.user_data.get("task_state")
-    if not state:
+    q = update.callback_query
+    await q.answer()
+    if not await callback_access(q, context):
         return
-    d = context.user_data.get("taskdraft")
-    if not d:
+    draft = context.user_data.get("taskdraft")
+    if not draft:
+        await q.message.reply_text("Sesi pembuatan tugas berakhir. Tekan BUAT TUGAS lagi.")
+        return
+    draft["jenis_tugas"] = q.data.split(":", 1)[1]
+    context.user_data["task_state"] = "link"
+    await q.message.reply_text("Sekarang cukup kirim link tugas. Judul, bayaran default, kuota, deskripsi, langkah, bukti, dan peraturan akan dibuat otomatis.")
+
+
+async def task_text_handler(update, context):
+    if context.user_data.get("task_state") != "link":
+        return
+    draft = context.user_data.get("taskdraft")
+    if not draft:
         context.user_data.pop("task_state", None)
         return
-    value = (update.message.text or "").strip()
-    if state == "link":
-        if not re.match(r"^https?://\S+$", value, re.I):
-            await update.message.reply_text("Link tidak valid. Kirim link yang diawali https:// atau http://")
-            return
-        d["link"] = value
-        d["title"] = f"Tugas {d['platform']} - {d['jenis_tugas']}"
-        d["cara"] = (
-            f"Buka link tugas: {value}\n"
-            f"Lakukan aktivitas {d['jenis_tugas']} pada platform {d['platform']}.\n"
-            "Pastikan aktivitas selesai dan sesuai instruksi. Jangan mengirim bukti palsu."
-        )
-        d["bukti_perlu"] = "Kirim screenshot asli yang memperlihatkan aktivitas selesai. Pastikan username/akun dan hasil tugas terlihat jelas."
-        context.user_data["task_state"] = "harga"
-        prompt = "Link diterima. Judul, instruksi, dan syarat bukti dibuat otomatis.\nKirim harga hadiah per slot (minimal Rp200):"
-    elif state == "harga":
-        try:
-            n = int(value)
-        except ValueError:
-            await update.message.reply_text("Masukkan angka saja.")
-            return
-        if n < 200:
-            await update.message.reply_text("Harga minimal Rp200.")
-            return
-        d["harga"] = n
-        context.user_data["task_state"] = "kuota"
-        prompt = "Kirim jumlah slot (minimal 4):"
-    elif state == "kuota":
-        try:
-            n = int(value)
-        except ValueError:
-            await update.message.reply_text("Masukkan angka saja.")
-            return
-        if n < 4:
-            await update.message.reply_text("Minimal 4 slot.")
-            return
-        d["kuota"] = n
-        d["sisa_kuota"] = n
-        d["owner_id"] = update.effective_user.id
-        d["total"] = d["harga"] * n
-        d["pajak"] = (d["total"] * config.FEE_PERSEN + 99) // 100
-        d["free_task"] = bool(is_admin(update.effective_user.id))
-        d["grand"] = 0 if d["free_task"] else d["total"] + d["pajak"]
-        context.user_data["task_state"] = "confirm"
-        if d["free_task"]:
-            cost_text = "Biaya advertiser: GRATIS (khusus admin/owner). Hadiah worker tetap akan dikreditkan oleh sistem."
-        else:
-            cost_text = f"Subtotal hadiah: {rupiah(d['total'])}\nPajak {config.FEE_PERSEN}%: {rupiah(d['pajak'])}\nTotal bayar: {rupiah(d['grand'])}"
-        await update.message.reply_text(
-            f"{decor('KONFIRMASI TUGAS')}\nJudul: {d['title']}\nHarga per slot: {rupiah(d['harga'])}\nSlot: {n}\n{cost_text}\n\nTugas aktif tidak boleh dibatalkan sepihak. Bukti palsu dapat menyebabkan akun dibatasi.",
-            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("KONFIRMASI", callback_data="task:confirm"), InlineKeyboardButton("BATAL", callback_data="task:cancel")]])
-        )
+    link = (update.message.text or "").strip()
+    if not re.match(r"^https?://\S+$", link, re.I):
+        await update.message.reply_text("Link tidak valid. Kirim satu link yang diawali http:// atau https://.")
         return
+
+    reward = int(config.TASK_DEFAULT_REWARD)
+    quota = int(config.TASK_DEFAULT_QUOTA)
+    if reward < 200 or quota < 1:
+        await update.message.reply_text("Pengaturan bayaran/kuota default belum valid. Hubungi admin.")
+        return
+    draft.update({
+        "link": link,
+        "title": f"{draft['jenis_tugas']} {draft['platform']}",
+        "harga": reward,
+        "kuota": quota,
+        "sisa_kuota": quota,
+        "owner_id": update.effective_user.id,
+        "total": reward * quota,
+        "pajak": (reward * quota * config.FEE_PERSEN + 99) // 100,
+    })
+    draft["free_task"] = bool(is_admin(update.effective_user.id))
+    draft["grand"] = 0 if draft["free_task"] else draft["total"] + draft["pajak"]
+    draft["cara"] = build_task_guide(draft["platform"], draft["jenis_tugas"], link, reward)
+    draft["bukti_perlu"] = "Ikuti bagian 'Bukti yang harus dikirim' pada instruksi tugas. Kirim screenshot asli dan tidak diedit."
+    context.user_data["task_state"] = "confirm"
+    if draft["free_task"]:
+        cost_text = "Biaya advertiser: GRATIS (khusus admin/owner)."
     else:
-        return
-    await update.message.reply_text(prompt)
+        cost_text = (
+            f"Total hadiah ({quota} slot): {rupiah(draft['total'])}\n"
+            f"Pajak {config.FEE_PERSEN}%: {rupiah(draft['pajak'])}\n"
+            f"Total pembayaran: {rupiah(draft['grand'])}"
+        )
+    preview = draft["cara"]
+    if len(preview) > 3500:
+        preview = preview[:3490] + "..."
+    await update.message.reply_text(
+        f"{preview}\n\n"
+        f"📦 Kuota otomatis: {quota} tugas\n"
+        f"{cost_text}\n\n"
+        "Konfirmasi untuk menerbitkan tugas:",
+        reply_markup=InlineKeyboardMarkup([[
+            InlineKeyboardButton("✅ TERBITKAN", callback_data="task:confirm"),
+            InlineKeyboardButton("❌ BATAL", callback_data="task:cancel")
+        ]])
+    )
 
 
 async def task_confirm_cb(update, context):
