@@ -97,7 +97,7 @@ declare
     v_method text := upper(trim(p_method));
     v_number text := regexp_replace(coalesce(p_nomor, ''), '\s+', '', 'g');
 begin
-    if p_amount < 10000 or p_amount > 100000 then
+    if p_amount < 15000 or p_amount > 100000 then
         raise exception 'Nominal withdraw di luar batas';
     end if;
 
@@ -315,8 +315,8 @@ begin
     with counts as (
         select referrer_id as user_id, count(*)::integer as referral_count
         from referrals
-        where created_at >= p_day::timestamptz
-          and created_at < (p_day + 1)::timestamptz
+        where created_at >= (p_day::timestamp at time zone 'Asia/Jakarta')
+          and created_at < ((p_day + 1)::timestamp at time zone 'Asia/Jakarta')
         group by referrer_id
     ),
     ranked as (
