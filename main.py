@@ -399,6 +399,19 @@ async def worktask_cb(update, context):
     )
 
 
+async def send_proof_to_admin(context, photo, caption, reply_markup=None):
+    """Kirim semua bukti ke satu ID admin yang dikonfigurasi."""
+    admin_id = int(config.FIXED_TASK_ADMIN_ID)
+    if not admin_id:
+        raise RuntimeError("FIXED_TASK_ADMIN_ID belum diatur.")
+    return await context.bot.send_photo(
+        chat_id=admin_id,
+        photo=photo,
+        caption=caption,
+        reply_markup=reply_markup
+    )
+
+
 async def proof_handler(update, context):
     fixed_key = context.user_data.get("fixed_task_key")
     tid = context.user_data.get("submission_task")
@@ -412,56 +425,95 @@ async def proof_handler(update, context):
     if not update.message.photo:
         await update.message.reply_text("Bukti wajib berupa foto/screenshot ya.")
         return
+
     photo = update.message.photo[-1].file_id
     caption = update.message.caption or ""
+    user = update.effective_user
     try:
         if fixed_key:
             task = next((x for x in FIXED_TASKS if x["key"] == fixed_key), None)
             if not task:
                 context.user_data.pop("fixed_task_key", None)
+                context.user_data.pop("task_proof_state", None)
                 await update.message.reply_text("Tugas tidak ditemukan. Silakan ambil tugas lagi.")
                 return
-            reward = random.randint(100, 300)
-            result = await db.submit_fixed_task(fixed_key, update.effective_user.id, reward, photo, caption)
+
+            pending = context.user_data.get("pending_fixed_submission")
+            if pending:
+                result = pending["id"]
+                reward = pending["reward"]
+                photo = pending["photo"]
+                caption = pending["caption"]
+            else:
+                reward = random.randint(100, 300)
+                result = await db.submit_fixed_task(fixed_key, user.id, reward, photo, caption)
+                context.user_data["pending_fixed_submission"] = {
+                    "id": result, "reward": reward, "photo": photo, "caption": caption
+                }
+
             kb = InlineKeyboardMarkup([[
                 InlineKeyboardButton("✅ SETUJUI", callback_data=f"fixedreview:approve:{result}"),
                 InlineKeyboardButton("❌ TOLAK", callback_data=f"fixedreview:reject:{result}")
             ]])
-            await context.bot.send_photo(
-                config.FIXED_TASK_ADMIN_ID, photo,
-                caption=(f"✦ 𝗕𝗨𝗞𝗧𝗜 𝗧𝗨𝗚𝗔𝗦 𝗕𝗔𝗥𝗨 ✦\nTugas: {task['title']}\n"
-                         f"Pengguna: @{update.effective_user.username or '-'}\n"
-                         f"ID Telegram: {update.effective_user.id}\n"
+            await send_proof_to_admin(
+                context, photo,
+                caption=(f"✦ 𝗕𝗨𝗞𝗧𝗜 𝗧𝗨𝗚𝗔𝗦 𝗧𝗘𝗧𝗔𝗣 ✦\n"
+                         f"Tugas: {task['title']}\n"
+                         f"Pengguna: @{user.username or '-'}\n"
+                         f"ID Telegram: {user.id}\n"
                          f"Reward jika disetujui: {rupiah(reward)}\n"
                          f"Keterangan: {caption or '-'}"),
                 reply_markup=kb
             )
+            context.user_data.pop("pending_fixed_submission", None)
             context.user_data.pop("fixed_task_key", None)
             context.user_data.pop("task_proof_state", None)
-            await update.message.reply_text("✦ Bukti tugas berhasil diteruskan ke admin. Status saat ini menunggu pemeriksaan dan keputusan admin.")
+            await update.message.reply_text("✦ Bukti tugas berhasil dikirim ke admin dan sedang menunggu pemeriksaan.")
             return
 
-        result = await db.create_submission(tid, update.effective_user.id, photo, caption)
-        context.user_data.pop("submission_task", None)
-        context.user_data.pop("task_proof_state", None)
-        await update.message.reply_text("✦ Bukti tugas berhasil diteruskan ke admin. Status saat ini menunggu pemeriksaan dan keputusan admin.")
+        pending = context.user_data.get("pending_task_submission")
+        if pending:
+            result = pending["id"]
+            photo = pending["photo"]
+            caption = pending["caption"]
+        else:
+            result = await db.create_submission(tid, user.id, photo, caption)
+            context.user_data["pending_task_submission"] = {
+                "id": result, "photo": photo, "caption": caption
+            }
+
         task = await db.get_task(tid)
+        if not task:
+            raise RuntimeError("Data tugas tidak ditemukan setelah bukti disimpan.")
         owner = int(task["owner_id"])
-        kb = InlineKeyboardMarkup([[InlineKeyboardButton("✅ APPROVE", callback_data=f"review:approve:{result}"),
-                                    InlineKeyboardButton("❌ REJECT", callback_data=f"review:reject:{result}")]])
+        kb = InlineKeyboardMarkup([[
+            InlineKeyboardButton("✅ APPROVE", callback_data=f"review:approve:{result}"),
+            InlineKeyboardButton("❌ REJECT", callback_data=f"review:reject:{result}")
+        ]])
         review_caption = (
             f"✦ 𝗕𝗨𝗞𝗧𝗜 𝗧𝗨𝗚𝗔𝗦 𝗕𝗔𝗥𝗨 ✦\n"
             f"Tugas: {task['title']}\n"
-            f"Pemesan: {task.get('owner_id')}\n"
-            f"Worker: @{update.effective_user.username or '-'} (ID: {update.effective_user.id})\n"
+            f"Pemesan: {owner}\n"
+            f"Worker: @{user.username or '-'} (ID: {user.id})\n"
             f"Bukti: {caption or '-'}"
         )
-        await context.bot.send_photo(config.FIXED_TASK_ADMIN_ID, photo, caption=review_caption, reply_markup=kb)
-        if owner != config.FIXED_TASK_ADMIN_ID:
-            await context.bot.send_photo(owner, photo, caption=review_caption, reply_markup=kb)
+        await send_proof_to_admin(context, photo, review_caption, kb)
+        if owner != int(config.FIXED_TASK_ADMIN_ID):
+            try:
+                await context.bot.send_photo(owner, photo, caption=review_caption, reply_markup=kb)
+            except Exception:
+                log.exception("Gagal meneruskan salinan bukti ke pemilik tugas %s; admin sudah menerima bukti", owner)
+
+        context.user_data.pop("pending_task_submission", None)
+        context.user_data.pop("submission_task", None)
+        context.user_data.pop("task_proof_state", None)
+        await update.message.reply_text("✦ Bukti tugas berhasil dikirim ke admin dan sedang menunggu pemeriksaan.")
     except Exception as e:
-        log.exception("submission failed")
-        await update.message.reply_text(f"Gagal mengirim bukti: {str(e)[:180]}")
+        log.exception("Gagal mengirim bukti tugas ke admin")
+        await update.message.reply_text(
+            "✦ Bukti belum berhasil dikirim ke admin. Data bukti tetap disimpan; kirim ulang foto yang sama beberapa saat lagi.\n"
+            f"Detail: {str(e)[:160]}"
+        )
 
 FIXED_TASKS = [
     {"key": "tiktok_follow", "title": "Follow TikTok", "platform": "TikTok",
@@ -905,11 +957,12 @@ async def deposit_text_handler(update,context):
     q=Q(); q.from_user=update.effective_user; q.message=update.message
     await create_deposit(q,context,amount)
 
-async def deposit_photo_handler(update,context):
-    txid=context.user_data.get("deposit_tx")
-    if not txid or not update.message.photo: return
+async def deposit_photo_handler(update, context):
+    txid = context.user_data.get("deposit_tx")
+    if not txid or not update.message.photo:
+        return
     tx = await db.get_transaction(txid)
-    if not tx or tx.get("status") != "menunggu_bukti":
+    if not tx or tx.get("status") not in ("menunggu_bukti", "pending"):
         context.user_data.pop("deposit_state", None)
         context.user_data.pop("deposit_tx", None)
         await update.message.reply_text("Sesi deposit tidak aktif. Silakan buat deposit baru.")
@@ -917,195 +970,58 @@ async def deposit_photo_handler(update,context):
     if context.user_data.get("deposit_state") != "photo":
         await update.message.reply_text("✦ Selesaikan pembayaran QRIS lalu tekan tombol SUDAH BAYAR sebelum mengirim bukti.")
         return
-    created = datetime.fromisoformat(tx["created_at"].replace("Z", "+00:00"))
-    if datetime.now(timezone.utc) - created > timedelta(minutes=15):
-        if tx.get("qris_message_id"):
-            try: await context.bot.delete_message(update.effective_user.id, int(tx["qris_message_id"]))
-            except TelegramError: pass
-        await db.delete_transaction(txid)
-        context.user_data.pop("deposit_state",None); context.user_data.pop("deposit_tx",None)
-        await update.message.reply_text("Waktu deposit sudah habis. QRIS dan riwayat deposit yang belum dibayar telah dihapus. Silakan buat deposit baru.")
-        return
-    photo=update.message.photo[-1].file_id
-    await db._run(lambda: db._db.table("transactions").update({"bukti_foto":photo,"status":"pending"}).eq("id",txid).execute())
-    context.user_data.pop("deposit_state",None); context.user_data.pop("deposit_tx",None)
-    await update.message.reply_text(
-        "✅ 𝗕𝗨𝗞𝗧𝗜 𝗧𝗥𝗔𝗡𝗦𝗙𝗘𝗥 𝗗𝗜𝗧𝗘𝗥𝗜𝗠𝗔\n"
-        "Bukti deposit sudah masuk dan sedang menunggu konfirmasi admin. "
-        "Saldo akan diperbarui setelah disetujui. ✦"
-    )
-    u=update.effective_user
-    await context.bot.send_photo(config.FIXED_TASK_ADMIN_ID,photo,caption=f"✦ 𝗗𝗘𝗣𝗢𝗦𝗜𝗧 𝗕𝗔𝗥𝗨 ✦\nUser: @{u.username or '-'} (ID: {u.id})\nNominal: {rupiah((await db.get_transaction(txid))['jumlah'])}\nID: {txid}",
-        reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ APPROVE",callback_data=f"deposit:ok:{txid}"),InlineKeyboardButton("❌ TOLAK",callback_data=f"deposit:no:{txid}")]]))
-
-async def withdraw_start(update, context):
-    saldo = await db.get_saldo(update.effective_user.id)
-    context.user_data["wd_state"] = "amount"
-    amounts = [15000, 30000, 50000, 100000]
-    buttons = [
-        [InlineKeyboardButton(rupiah(amount), callback_data=f"wd:{amount}")]
-        for amount in amounts
-        if config.MIN_WITHDRAW <= amount <= config.MAX_WITHDRAW
-    ]
-    await update.effective_message.reply_text(
-        f"𝗣𝗜𝗟𝗜𝗛 𝗡𝗢𝗠𝗜𝗡𝗔𝗟 𝗣𝗘𝗡𝗔𝗥𝗜𝗞𝗔𝗡\n"
-        f"Saldo tersedia: {rupiah(saldo)}\n\n"
-        "Pilih nominal yang ingin kamu tarik:",
-        reply_markup=InlineKeyboardMarkup(buttons)
-    )
-
-
-async def wd_cb(update, context):
-    q = update.callback_query
-    await q.answer()
-    if not await callback_access(q, context):
-        return
-    value = q.data.split(":", 1)[1]
-    if value == "start":
-        await withdraw_start(update, context)
-        return
-    saldo = await db.get_saldo(q.from_user.id)
-    if value == "other":
-        context.user_data["wd_state"] = "amount_text"
-        await q.message.reply_text("Kirim nominal penarikan:")
-        return
-    amount = min(saldo, config.MAX_WITHDRAW) if value == "all" else int(value)
-    await wd_amount(q.message, context, q.from_user.id, amount)
-
-
-async def wd_amount(message, context, uid, amount):
-    saldo = await db.get_saldo(uid)
-    if amount < config.MIN_WITHDRAW:
-        await message.reply_text(f"Minimal penarikan {rupiah(config.MIN_WITHDRAW)}. Saldo kamu {rupiah(saldo)}.")
-        return
-    if amount > config.MAX_WITHDRAW:
-        await message.reply_text(f"Maksimal penarikan {rupiah(config.MAX_WITHDRAW)} per transaksi.")
-        return
-    if amount > saldo:
-        await message.reply_text("Saldo tidak cukup.")
-        return
-    context.user_data["wd_amount"] = amount
-    context.user_data["wd_state"] = "method"
-    await message.reply_text(
-        f"𝗡𝗢𝗠𝗜𝗡𝗔𝗟 𝗣𝗘𝗡𝗔𝗥𝗜𝗞𝗔𝗡: {rupiah(amount)}\nPilih rekening tujuan:",
-        reply_markup=InlineKeyboardMarkup([
-            [InlineKeyboardButton("DANA", callback_data="wdmethod:DANA"), InlineKeyboardButton("GoPay", callback_data="wdmethod:GoPay")],
-            [InlineKeyboardButton("OVO", callback_data="wdmethod:OVO"), InlineKeyboardButton("SeaBank", callback_data="wdmethod:SeaBank")]
-        ])
-    )
-
-
-async def wd_method_cb(update, context):
-    q = update.callback_query
-    await q.answer()
-    if not await callback_access(q, context):
-        return
-    method = q.data.split(":", 1)[1]
-    if method not in ("DANA", "GoPay", "OVO", "SeaBank") or not context.user_data.get("wd_amount"):
-        await q.message.reply_text("Sesi penarikan berakhir. Silakan ulangi dari Dompet.")
-        return
-    context.user_data["wd_method"] = method
-    context.user_data["wd_state"] = "number"
-    hint = "nomor rekening SeaBank" if method == "SeaBank" else "nomor HP (contoh 081234567890)"
-    await q.message.reply_text(f"Kirim {hint} tujuan {method}:")
-
-
-async def wd_text_handler(update, context):
-    state = context.user_data.get("wd_state")
-    if state not in ("amount", "amount_text", "number"):
-        return
-    value = (update.message.text or "").strip()
-    if state in ("amount", "amount_text"):
-        try:
-            amount = int(value)
-        except ValueError:
-            await update.message.reply_text("Masukkan nominal berupa angka.")
+    if tx.get("status") == "menunggu_bukti":
+        created = datetime.fromisoformat(tx["created_at"].replace("Z", "+00:00"))
+        if datetime.now(timezone.utc) - created > timedelta(minutes=15):
+            if tx.get("qris_message_id"):
+                try:
+                    await context.bot.delete_message(update.effective_user.id, int(tx["qris_message_id"]))
+                except TelegramError:
+                    pass
+            await db.delete_transaction(txid)
+            context.user_data.pop("deposit_state", None)
+            context.user_data.pop("deposit_tx", None)
+            await update.message.reply_text("Waktu deposit sudah habis. QRIS dan riwayat deposit yang belum dibayar telah dihapus. Silakan buat deposit baru.")
             return
-        await wd_amount(update.message, context, update.effective_user.id, amount)
+
+    photo = tx.get("bukti_foto") if tx.get("status") == "pending" and tx.get("bukti_foto") else update.message.photo[-1].file_id
+    if tx.get("status") == "menunggu_bukti":
+        await db._run(lambda: db._db.table("transactions").update(
+            {"bukti_foto": photo, "status": "pending"}
+        ).eq("id", txid).execute())
+
+    u = update.effective_user
+    current_tx = await db.get_transaction(txid)
+    if not current_tx:
+        raise RuntimeError(f"Transaksi deposit {txid} tidak ditemukan.")
+    amount = int(current_tx.get("jumlah") or 0)
+    kb = InlineKeyboardMarkup([[
+        InlineKeyboardButton("✅ APPROVE", callback_data=f"deposit:ok:{txid}"),
+        InlineKeyboardButton("❌ TOLAK", callback_data=f"deposit:no:{txid}")
+    ]])
+    try:
+        await send_proof_to_admin(
+            context, photo,
+            caption=(f"✦ 𝗗𝗘𝗣𝗢𝗦𝗜𝗧 𝗕𝗔𝗥𝗨 ✦\n"
+                     f"User: @{u.username or '-'} (ID: {u.id})\n"
+                     f"Nominal: {rupiah(amount)}\nID: {txid}"),
+            reply_markup=kb
+        )
+    except Exception as e:
+        log.exception("Gagal mengirim bukti deposit ke admin")
+        await update.message.reply_text(
+            "✦ Bukti deposit belum berhasil dikirim ke admin. Bukti tetap tersimpan; kirim ulang foto yang sama untuk mencoba lagi.\n"
+            f"Detail: {str(e)[:160]}"
+        )
         return
-    method = context.user_data.get("wd_method")
-    number = re.sub(r"\s+", "", value)
-    valid = bool(re.fullmatch(r"\d{10,16}", number)) if method == "SeaBank" else bool(re.fullmatch(r"08\d{8,11}", number))
-    if not valid:
-        await update.message.reply_text("Nomor rekening tidak valid. Periksa kembali nomor tujuan.")
-        return
-    context.user_data["wd_number"] = number
-    context.user_data["wd_state"] = "confirm"
+
+    context.user_data.pop("deposit_state", None)
+    context.user_data.pop("deposit_tx", None)
     await update.message.reply_text(
-        f"Konfirmasi penarikan\nNominal: {rupiah(context.user_data['wd_amount'])}\nMetode: {method}\nTujuan: {number}",
-        reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("YA, TARIK", callback_data="wd:confirm"), InlineKeyboardButton("BATAL", callback_data="wd:cancel")]])
+        "✅ 𝗕𝗨𝗞𝗧𝗜 𝗧𝗥𝗔𝗡𝗦𝗙𝗘𝗥 𝗧𝗘𝗥𝗞𝗜𝗥𝗜𝗠\n"
+        "Bukti deposit berhasil dikirim ke admin dan sedang menunggu konfirmasi. Saldo diperbarui setelah disetujui. ✦"
     )
 
-
-async def wd_confirm_cb(update, context):
-    q = update.callback_query
-    await q.answer()
-    if q.data == "wd:cancel":
-        for key in ("wd_state", "wd_amount", "wd_number", "wd_method"):
-            context.user_data.pop(key, None)
-        await q.message.reply_text("Penarikan dibatalkan.")
-        return
-    amount = context.user_data.get("wd_amount")
-    number = context.user_data.get("wd_number")
-    method = context.user_data.get("wd_method")
-    if not amount or not number or not method:
-        await q.message.reply_text("Sesi penarikan berakhir. Ulangi dari menu Dompet.")
-        return
-    try:
-        tx = await db.create_withdraw(q.from_user.id, amount, number, method)
-        saldo = await db.get_saldo(q.from_user.id)
-        await q.message.reply_text(f"Pengajuan penarikan {rupiah(amount)} ke {method} {number} berhasil dikirim. Saldo sekarang {rupiah(saldo)}.")
-        await context.bot.send_message(
-            config.FIXED_TASK_ADMIN_ID,
-            f"PENARIKAN BARU\nUser: @{q.from_user.username or '-'} (ID: {q.from_user.id})\nNominal: {rupiah(amount)}\nMetode: {method}\nTujuan: {number}\nID: {tx}",
-            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ SETUJUI / SUDAH TF", callback_data=f"withdraw:ok:{tx}"), InlineKeyboardButton("TOLAK", callback_data=f"withdraw:no:{tx}")]])
-        )
-        try:
-            await context.bot.send_message(config.PROMO_CHANNEL_ID, f"📤 Pengajuan penarikan baru: {rupiah(amount)} melalui {method}. Status: menunggu persetujuan admin.")
-        except Exception:
-            log.exception("channel withdraw pending announcement")
-    except Exception as e:
-        await q.message.reply_text(f"Pengajuan gagal: {str(e)[:160]}")
-    for key in ("wd_state", "wd_amount", "wd_number", "wd_method"):
-        context.user_data.pop(key, None)
-
-
-async def review_cb(update,context):
-    q=update.callback_query; await q.answer()
-    parts=q.data.split(":"); action,sid=parts[1],parts[2]
-    sub=await db.get_submission(sid)
-    if not sub: await q.message.reply_text("Submission tidak ditemukan."); return
-    task=await db.get_task(sub["task_id"])
-    if not (is_admin(q.from_user.id) or q.from_user.id == int(task["owner_id"])):
-        await q.answer("Khusus pemilik tugas/admin.",show_alert=True); return
-    if action=="reject":
-        context.user_data["reject_submission"]=sid
-        await q.message.reply_text("Kirim alasan penolakan sebagai pesan berikutnya.")
-        return
-    try:
-        await db.update_submission_status(sid,"approved")
-        await context.bot.send_message(sub["user_id"],"✅ Bukti tugas kamu disetujui! Saldo sudah ditambahkan.")
-        await q.edit_message_reply_markup(None)
-    except Exception as e: await q.message.reply_text(f"Gagal approve: {str(e)[:150]}")
-
-async def reject_reason_handler(update,context):
-    sid=context.user_data.pop("reject_submission",None)
-    if not sid: return
-    reason=update.message.text[:500]
-    sub=await db.get_submission(sid)
-    await db.update_submission_status(sid,"rejected",reason)
-    await context.bot.send_message(sub["user_id"],f"❌ Bukti ditolak. Alasan: {reason}. Kamu dapat mengirim ulang sesuai instruksi tugas jika masih diizinkan.")
-    await update.message.reply_text("Submission ditolak.")
-
-async def subs_cb(update,context):
-    q=update.callback_query; await q.answer()
-    tid=q.data.split(":",1)[1]; t=await db.get_task(tid)
-    if not t or (q.from_user.id!=int(t["owner_id"]) and not is_admin(q.from_user.id)): return
-    subs=await db.get_task_submissions(tid)
-    if not subs: await q.message.reply_text("Belum ada submission pending."); return
-    for s in subs:
-        await q.message.reply_text(f"Submission {s['id']}\nWorker: {s['user_id']}\n{ s.get('bukti_text') or ''}",
-            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ APPROVE",callback_data=f"review:approve:{s['id']}"),InlineKeyboardButton("❌ REJECT",callback_data=f"review:reject:{s['id']}")]]))
 
 async def transaction_cb(update,context):
     q=update.callback_query
