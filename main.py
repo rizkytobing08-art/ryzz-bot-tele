@@ -103,7 +103,7 @@ async def menu_router(update, context):
                 reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⚡ AMBIL", callback_data=f"take:{t['id']}")]]))
     elif text == "💎 BUAT TUGAS":
         context.user_data.clear()
-        await update.message.reply_text(decor("📝 BUAT TUGAS BARU") + "\n🌐 Pilih platform tujuan:\n💳 Bayar per slot: harga × slot + pajak 5%.",
+        await update.message.reply_text(decor("📝 BUAT TUGAS BARU") + "\n🌐 Pilih platform dan jenis aktivitas. Setelah itu cukup kirim link; bayaran dan kuota diatur otomatis.",
             reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🎵 TikTok", callback_data="plat:TikTok"),
             InlineKeyboardButton("📸 Instagram", callback_data="plat:Instagram")],
             [InlineKeyboardButton("✈️ Telegram", callback_data="plat:Telegram"),
@@ -339,7 +339,7 @@ async def task_text_handler(update, context):
 
     reward = int(config.TASK_DEFAULT_REWARD)
     quota = int(config.TASK_DEFAULT_QUOTA)
-    if reward < 200 or quota < 1:
+    if reward < 1 or quota < 1:
         await update.message.reply_text("Pengaturan bayaran/kuota default belum valid. Hubungi admin.")
         return
     draft.update({
