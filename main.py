@@ -83,16 +83,16 @@ async def activate_referral_and_notify(context, user_id):
     bonus = rupiah(updated.get("komisi", config.KOMISI_REFERRAL))
     channel_id = config.PROMO_CHANNEL_ID or config.CHANNEL2_ID
     notice = (
-        "✦ ┌「 <b>REFERRAL BARU BERHASIL!</b> 」┐ ✦\\n\\n"
-        "🎉 <b>SELAMAT, REFERRAL BARU MASUK!</b> 🎉\\n"
-        "👤 <b>PENGUNDANG</b>\\n"
-        f"<code>├ User       : {html.escape(str(referrer_label))}\\n"
-        f"├ ID         : {referrer_id}\\n"
-        f"├ Teman Baru : {html.escape(str(referred_label))}\\n"
-        f"├ ID Teman   : {user_id}\\n"
-        f"├ Bonus      : +{bonus}\\n"
-        f"├ Total      : {stats['total']} orang\\n"
-        f"└ Waktu      : {now_wib}</code>\\n\\n"
+        "✦ ┌「 <b>REFERRAL BARU BERHASIL!</b> 」┐ ✦\n\n"
+        "🎉 <b>SELAMAT, REFERRAL BARU MASUK!</b> 🎉\n"
+        "👤 <b>PENGUNDANG</b>\n"
+        f"<code>├ User       : {html.escape(str(referrer_label))}\n"
+        f"├ ID         : {referrer_id}\n"
+        f"├ Teman Baru : {html.escape(str(referred_label))}\n"
+        f"├ ID Teman   : {user_id}\n"
+        f"├ Bonus      : +{bonus}\n"
+        f"├ Total      : {stats['total']} orang\n"
+        f"└ Waktu      : {now_wib}</code>\n\n"
         "✦ Ajak teman lagi untuk menambah cuan! ✦"
     )
     try:
