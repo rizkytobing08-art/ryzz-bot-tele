@@ -35,8 +35,12 @@ GROUP_LINK = os.getenv(
 
 CHANNEL_LINK = os.getenv(
     "CHANNEL_LINK",
-    "https://t.me/testimonyryzz"
+    "https://t.me/inpocuanryzz"
 )
+
+# Channel promosi dan username bot
+PROMO_CHANNEL_ID = os.getenv("PROMO_CHANNEL_ID", "@inpocuanryzz")
+BOT_USERNAME = os.getenv("BOT_USERNAME", "ryzzcuan_bot")
 
 # Pembayaran
 OWNER_QRIS_PHOTO = os.getenv("OWNER_QRIS_PHOTO", "qris.webp")
@@ -44,7 +48,7 @@ OWNER_DANA_NUMBER = os.getenv("OWNER_DANA_NUMBER", "")
 
 # Pengaturan transaksi
 FEE_PERSEN = int(os.getenv("FEE_PERSEN", "5"))
-MIN_WITHDRAW = int(os.getenv("MIN_WITHDRAW", "10000"))
+MIN_WITHDRAW = int(os.getenv("MIN_WITHDRAW", "15000"))
 MAX_WITHDRAW = int(os.getenv("MAX_WITHDRAW", "100000"))
 MIN_DEPOSIT = int(os.getenv("MIN_DEPOSIT", "1000"))
 MAX_DEPOSIT = int(os.getenv("MAX_DEPOSIT", "100000"))
