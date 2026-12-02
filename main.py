@@ -302,12 +302,25 @@ async def menu_router(update, context):
         saldo = await db.get_saldo(uid); u = await db.get_user(uid)
         vouchers = await db.get_user_vouchers(uid)
         await update.message.reply_text(
-            f"{decor('💰 DOMPET')}\n"
-            f"Saldo tersedia: {rupiah(saldo)}\n"
-            f"Total penghasilan: {rupiah(u.get('total_earning', 0))}\n"
-            f"Voucher tersimpan: {len(vouchers)}\n\n"
-            "Buka menu riwayat untuk melihat deposit dan penarikan.\n"
-            f"Minimal tarik {rupiah(config.MIN_WITHDRAW)} — maksimal {rupiah(config.MAX_WITHDRAW)} per transaksi.",
+            f"{decor('💰 DOMPET RYZZCUAN')}\\n\\n"
+            "╭───────────────\\n"
+            f"│ 💵 <b>SALDO TERSEDIA</b>\\n"
+            f"│ <b>{rupiah(saldo)}</b>\\n"
+            "╰───────────────\\n\\n"
+            "╭───────────────\\n"
+            f"│ 📈 <b>TOTAL PENGHASILAN</b>\\n"
+            f"│ {rupiah(u.get('total_earning', 0))}\\n"
+            "├───────────────\\n"
+            f"│ 🎟️ <b>VOUCHER TERSIMPAN</b>\\n"
+            f"│ {len(vouchers)} voucher\\n"
+            "╰───────────────\\n\\n"
+            "📚 <b>RIWAYAT TRANSAKSI</b>\\n"
+            "✦ Cek menu Riwayat Deposit dan Riwayat Penarikan.\\n\\n"
+            "💸 <b>INFO PENARIKAN</b>\\n"
+            f"✦ Minimal: {rupiah(config.MIN_WITHDRAW)}\\n"
+            f"✦ Maksimal: {rupiah(config.MAX_WITHDRAW)} per transaksi\\n\\n"
+            "✦ Terima kasih sudah menggunakan RyzzCuan!",
+            parse_mode="HTML",
             reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("💸 TARIK SALDO", callback_data="wd:start")]])
         )
     elif text == "💳 DEPOSIT":
