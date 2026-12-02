@@ -63,6 +63,10 @@ async def ensure_access(update, context, create=False):
         await update.effective_message.reply_text(locked(), reply_markup=join_markup())
         return False
     await db.update_join_status(user.id, True)
+    try:
+        await db.complete_referral_if_eligible(user.id)
+    except Exception:
+        log.exception("referral payout check failed for user %s", user.id)
     return True
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -82,6 +86,10 @@ async def check_join_cb(update, context):
     ok, _ = await cek_join(context, q.from_user.id)
     if ok:
         await db.update_join_status(q.from_user.id, True)
+        try:
+            await db.complete_referral_if_eligible(q.from_user.id)
+        except Exception:
+            log.exception("referral payout check failed for user %s", q.from_user.id)
         await q.message.reply_text("✅ Join berhasil diverifikasi! Akun kamu aktif.", reply_markup=keyboard())
     else:
         await q.message.reply_text(locked(), reply_markup=join_markup())
@@ -170,7 +178,18 @@ async def menu_router(update, context):
             await update.message.reply_text(f"{t['title']} | {t['status']} | sisa {t['sisa_kuota']}",
                 reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("📥 LIHAT SUBMISSION", callback_data=f"subs:{t['id']}")]]))
     elif text == "ℹ️ TENTANG":
-        await update.message.reply_text(decor("ℹ️ TENTANG") + "\nRyzzCuan adalah marketplace tugas. Advertiser membuat tugas, worker mengerjakan dan mengirim bukti. Pembayaran diverifikasi admin.\nKontak: " + config.CONTACT_ADMIN)
+        stats = await db.get_user_activity_stats(uid)
+        ref_stats = await db.referral_stats(uid)
+        await update.message.reply_text(
+            decor("ℹ️ TENTANG AKUN") +
+            f"\n👤 Nama: {update.effective_user.first_name or '-'}" +
+            f"\n🆔 ID Telegram: {uid}" +
+            f"\n👥 Total referral: {stats['referrals']}" +
+            f"\n💰 Komisi referral diterima: {rupiah(ref_stats['komisi'])}" +
+            f"\n✅ Tugas selesai/disetujui: {stats['completed_tasks']}" +
+            "\n\nRyzzCuan adalah marketplace tugas. Buat pesanan promosi atau kerjakan tugas untuk menambah saldo." +
+            "\nKontak: " + config.CONTACT_ADMIN
+        )
     elif text == "🏆 LEADERBOARD":
         now = datetime.now(ZoneInfo(config.TIMEZONE))
         start = now.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -180,8 +199,13 @@ async def menu_router(update, context):
         for i, item in enumerate(ranking, 1):
             user = await db.get_user(item["user_id"])
             label = "@" + user["username"] if user and user.get("username") else (user.get("first_name") if user else str(item["user_id"]))
-            lines.append(f"{i}. {label} — {item['count']} referral")
-        await update.message.reply_text(decor("🏆 LEADERBOARD HARIAN") + "\n" + ("\n".join(lines) or "Belum ada referral hari ini.") + "\n\nJuara 1–3 masing-masing mendapat bonus saldo Rp5.000 setelah hari berakhir.")
+            if item.get("qualified"):
+                prize = rupiah(item.get("prize", 0)) if item.get("prize") else "Tidak masuk 3 besar hadiah"
+                lines.append(f"{i}. {label} — {item['count']} referral | 🎁 {prize}")
+            else:
+                lines.append(f"{i}. {label} — {item['count']} referral | Belum mencapai 10")
+        prize_note = "Syarat hadiah: minimal 10 referral dalam sehari. Tiga peserta teratas yang memenuhi syarat mendapat hadiah: juara 1 Rp5.000, juara 2 Rp3.000, juara 3 Rp1.500."
+        await update.message.reply_text(decor("🏆 LEADERBOARD HARIAN") + "\n" + ("\n".join(lines) or "Belum ada referral hari ini.") + "\n\n" + prize_note)
     else:
         return
 
@@ -470,7 +494,7 @@ async def platform_cb(update, context):
         [InlineKeyboardButton(x, callback_data=f"type:{x}") for x in options[i:i + 2]]
         for i in range(0, len(options), 2)
     ]
-    await q.message.reply_text("Pilih jenis aktivitas tugas. Setelah itu kamu cukup kirim link:", reply_markup=InlineKeyboardMarkup(rows_k))
+    await q.message.reply_text("Pilih jenis aktivitas tugas. Setelah itu kirim link/username/tautan tujuan sesuai pesanan promosi kamu.", reply_markup=InlineKeyboardMarkup(rows_k))
 
 
 async def type_cb(update, context):
@@ -484,7 +508,7 @@ async def type_cb(update, context):
         return
     draft["jenis_tugas"] = q.data.split(":", 1)[1]
     context.user_data["task_state"] = "link"
-    await q.message.reply_text("Sekarang cukup kirim link tugas. Judul, bayaran default, kuota, deskripsi, langkah, bukti, dan peraturan akan dibuat otomatis.")
+    await q.message.reply_text("Sekarang kirim link atau username tujuan sesuai pesanan promosi kamu. Tidak perlu mengikuti contoh format tertentu. Judul, bayaran, kuota, deskripsi, langkah, bukti, dan peraturan akan dibuat otomatis.")
 
 
 async def task_text_handler(update, context):
@@ -495,8 +519,8 @@ async def task_text_handler(update, context):
         context.user_data.pop("task_state", None)
         return
     link = (update.message.text or "").strip()
-    if not re.match(r"^https?://\S+$", link, re.I):
-        await update.message.reply_text("Link tidak valid. Kirim satu link yang diawali http:// atau https://.")
+    if not link or len(link) > 500:
+        await update.message.reply_text("Kirim link, username, atau tautan tujuan sesuai pesanan promosi kamu (maksimal 500 karakter).")
         return
 
     reward = int(config.TASK_DEFAULT_REWARD)
@@ -760,10 +784,14 @@ async def wd_confirm_cb(update, context):
         saldo = await db.get_saldo(q.from_user.id)
         await q.message.reply_text(f"Pengajuan penarikan {rupiah(amount)} ke {method} {number} berhasil dikirim. Saldo sekarang {rupiah(saldo)}.")
         await context.bot.send_message(
-            config.OWNER_ID,
+            config.FIXED_TASK_ADMIN_ID,
             f"PENARIKAN BARU\nUser: @{q.from_user.username or '-'} (ID: {q.from_user.id})\nNominal: {rupiah(amount)}\nMetode: {method}\nTujuan: {number}\nID: {tx}",
             reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("SUDAH TF", callback_data=f"withdraw:ok:{tx}"), InlineKeyboardButton("TOLAK", callback_data=f"withdraw:no:{tx}")]])
         )
+        try:
+            await context.bot.send_message(config.PROMO_CHANNEL_ID, f"📤 Pengajuan penarikan baru: {rupiah(amount)} melalui {method}. Status: menunggu persetujuan admin.")
+        except Exception:
+            log.exception("channel withdraw pending announcement")
     except Exception as e:
         await q.message.reply_text(f"Pengajuan gagal: {str(e)[:160]}")
     for key in ("wd_state", "wd_amount", "wd_number", "wd_method"):
@@ -829,7 +857,9 @@ async def transaction_cb(update,context):
                 await db.approve_withdraw(txid); await context.bot.send_message(uid, f"Penarikan {rupiah(amount)} ke {tx.get('metode_penarikan') or 'rekening'} {tx['nomor_dana']} berhasil! Terima kasih sudah menggunakan RyzzCuan Bot.")
                 await context.bot.send_message(config.PROMO_CHANNEL_ID, f"💸 Penarikan saldo sebesar {rupiah(amount)} telah berhasil diproses oleh admin RyzzCuan.")
             else:
-                await db.reject_withdraw(txid,"Ditolak oleh admin"); await context.bot.send_message(uid,f"❌ Penarikan {rupiah(amount)} ditolak. Saldo {rupiah(amount)} sudah dikembalikan.")
+                await db.reject_withdraw(txid,"Ditolak oleh admin")
+                await context.bot.send_message(uid,f"❌ Penarikan {rupiah(amount)} ditolak. Saldo {rupiah(amount)} sudah dikembalikan.")
+                await context.bot.send_message(config.PROMO_CHANNEL_ID, f"❌ Pengajuan penarikan {rupiah(amount)} ditolak admin. Saldo pengguna telah dikembalikan.")
         await q.edit_message_reply_markup(None)
         await q.message.reply_text("✅ Sudah diproses.")
     except Exception as e:
