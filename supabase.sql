@@ -26,7 +26,7 @@ create table if not exists public.transactions (
 );
 create table if not exists public.referrals (
  id uuid primary key default gen_random_uuid(), referrer_id bigint not null references public.users(id),
- referred_id bigint not null unique references public.users(id), komisi int not null default 600,
+ referred_id bigint not null unique references public.users(id), komisi int not null default 2000,
  status text not null default 'pending', group_joined boolean default false,
  channel_joined boolean default false, created_at timestamptz not null default now()
 );
@@ -172,24 +172,52 @@ begin
 end $$;
 
 create or replace function public.pay_referral_if_eligible(p_user_id bigint)
-returns boolean language plpgsql security definer set search_path=public as $$
-declare u users%rowtype; r referrals%rowtype; v bigint;
+returns boolean language plpgsql security definer set search_path=public as $
+declare
+ u users%rowtype;
+ r referrals%rowtype;
+ v_commission bigint;
 begin
- select * into u from users where id=p_user_id;
- if u.referral_by is null or u.referral_by=p_user_id then return false; end if;
- if not exists(select 1 from submissions where user_id=p_user_id and status='approved') then return false; end if;
+ select * into u from users where id=p_user_id for update;
+ if not found or u.referral_by is null or u.referral_by=p_user_id then
+   return false;
+ end if;
+
+ -- Referral dibayar setelah seluruh kewajiban join diverifikasi oleh bot.
+ -- Tidak mensyaratkan teman menyelesaikan tugas.
+ if not coalesce(u.is_verified_join, false) then
+   return false;
+ end if;
+
  select * into r from referrals where referred_id=p_user_id for update;
  if not found then
    insert into referrals(referrer_id,referred_id,komisi,status,group_joined,channel_joined)
-   values(u.referral_by,p_user_id,600,'pending',u.is_verified_join,u.is_verified_join) returning * into r;
+   values(u.referral_by,p_user_id,2000,'pending',true,true)
+   returning * into r;
  end if;
- if r.status='paid' or not u.is_verified_join then return false; end if;
- update users set saldo=saldo+600 where id=r.referrer_id returning saldo into v;
- update referrals set status='paid',group_joined=true,channel_joined=true where id=r.id;
+
+ if r.status <> 'pending' or r.referrer_id <> u.referral_by then
+   return false;
+ end if;
+
+ v_commission := greatest(coalesce(r.komisi, 2000), 0);
+ if v_commission = 0 then
+   return false;
+ end if;
+
+ update users set saldo=saldo+v_commission where id=r.referrer_id;
+ if not found then
+   raise exception 'referrer tidak ditemukan';
+ end if;
+
+ update referrals
+    set status='paid', komisi=v_commission, group_joined=true, channel_joined=true
+  where id=r.id;
+
  insert into transactions(user_id,jenis,jumlah,keterangan,status)
- values(r.referrer_id,'referral',600,'Referral user '||p_user_id,'approved');
+ values(r.referrer_id,'referral',v_commission,'Referral user '||p_user_id,'approved');
  return true;
-end $$;
+end $;
 
 -- Hanya service role backend yang boleh menjalankan fungsi sensitif.
 revoke all on function public.wallet_add(bigint,bigint,boolean) from public, anon, authenticated;
