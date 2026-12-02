@@ -287,6 +287,14 @@ async def get_user_deposit_history(user_id, limit=20):
                 .order("created_at", desc=True).limit(limit).execute().data or [])
     return await _run(call)
 
+async def get_user_withdraw_history(user_id, limit=20):
+    def call():
+        return (_db.table("transactions").select("id,jumlah,status,created_at,keterangan")
+                .eq("user_id", int(user_id)).eq("jenis", "withdraw")
+                .order("created_at", desc=True).limit(limit).execute().data or [])
+    return await _run(call)
+
+
 
 async def get_user_submission_history(user_id, limit=30):
     def call():
