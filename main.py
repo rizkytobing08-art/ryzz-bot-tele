@@ -1,4 +1,4 @@
-import logging, re, os, random
+import logging, re, os, random, html
 from datetime import datetime, timedelta, timezone, time as dt_time
 from zoneinfo import ZoneInfo
 from decimal import Decimal
@@ -72,18 +72,31 @@ async def activate_referral_and_notify(context, user_id):
     referrer_id = int(updated["referrer_id"])
     referred = await db.get_user(user_id)
     referrer = await db.get_user(referrer_id)
-    referred_name = (referred or {}).get("first_name") or str(user_id)
-    referrer_name = (referrer or {}).get("username")
-    referrer_label = "@" + referrer_name if referrer_name else str(referrer_id)
+    referrer_name = (referrer or {}).get("first_name") or (referrer or {}).get("username") or str(referrer_id)
+    referred_name = (referred or {}).get("first_name") or (referred or {}).get("username") or str(user_id)
+    referrer_username = (referrer or {}).get("username")
+    referred_username = (referred or {}).get("username")
+    referrer_label = f"@{referrer_username}" if referrer_username else referrer_name
+    referred_label = f"@{referred_username}" if referred_username else referred_name
+    stats = await db.referral_stats(referrer_id)
+    now_wib = datetime.now(ZoneInfo(config.TIMEZONE)).strftime("%d/%m/%Y %H:%M:%S WIB")
+    bonus = rupiah(updated.get("komisi", config.KOMISI_REFERRAL))
     channel_id = config.PROMO_CHANNEL_ID or config.CHANNEL2_ID
+    notice = (
+        "✦ ┌「 <b>REFERRAL BARU BERHASIL!</b> 」┐ ✦\\n\\n"
+        "🎉 <b>SELAMAT, REFERRAL BARU MASUK!</b> 🎉\\n"
+        "👤 <b>PENGUNDANG</b>\\n"
+        f"<code>├ User       : {html.escape(str(referrer_label))}\\n"
+        f"├ ID         : {referrer_id}\\n"
+        f"├ Teman Baru : {html.escape(str(referred_label))}\\n"
+        f"├ ID Teman   : {user_id}\\n"
+        f"├ Bonus      : +{bonus}\\n"
+        f"├ Total      : {stats['total']} orang\\n"
+        f"└ Waktu      : {now_wib}</code>\\n\\n"
+        "✦ Ajak teman lagi untuk menambah cuan! ✦"
+    )
     try:
-        await context.bot.send_message(
-            chat_id=channel_id,
-            text=("🎉 REFERRAL BERHASIL DIAKTIFKAN!\n"
-                  f"👤 Pengundang: {referrer_label} (ID: {referrer_id})\n"
-                  f"👥 Pengguna baru: {referred_name} (ID: {user_id})\n"
-                  f"💰 Komisi: {rupiah(updated.get('komisi', config.KOMISI_REFERRAL))}")
-        )
+        await context.bot.send_message(chat_id=channel_id, text=notice, parse_mode="HTML")
     except TelegramError:
         log.exception("Gagal mengirim pengumuman referral ke channel info")
 
