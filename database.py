@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from datetime import datetime, timezone
 from supabase import create_client
 from config import SUPABASE_URL, SUPABASE_KEY
@@ -208,7 +209,11 @@ async def revoke_referral_commission(user_id):
         return _db.rpc("revoke_referral_commission", {
             "p_user_id": int(user_id)
         }).execute().data
-    return await _run(call)
+    try:
+        return await _run(call)
+    except Exception:
+        logging.exception("gagal mencabut komisi referral untuk user %s", user_id)
+        return 0
 
 
 async def get_fixed_task_history(user_id):
