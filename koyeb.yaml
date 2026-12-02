@@ -1,0 +1,15 @@
+name: ryzzcuan-bot
+services:
+  - name: bot
+    type: worker
+    instance_type: nano
+    regions:
+      - was
+    ports: []
+    env:
+      - key: PYTHONUNBUFFERED
+        value: "1"
+    build:
+      type: buildpack
+      build_command: pip install -r requirements.txt
+    run_command: python main.py
