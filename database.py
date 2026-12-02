@@ -289,6 +289,14 @@ async def get_expired_unpaid_deposits(cutoff_iso):
 async def delete_transaction(tx_id):
     return await _run(lambda: _db.table("transactions").delete().eq("id", str(tx_id)).execute().data)
 
+async def delete_user_unpaid_deposit(tx_id, user_id):
+    def call():
+        return (_db.table("transactions").delete()
+                .eq("id", str(tx_id)).eq("user_id", int(user_id))
+                .eq("status", "menunggu_bukti").execute().data or [])
+    return await _run(call)
+
+
 async def cancel_deposit(tx_id, user_id):
     # Tandai dibatalkan agar sesi yang hilang setelah restart tidak mengunci deposit baru.
     def call():
