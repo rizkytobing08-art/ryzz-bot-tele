@@ -533,26 +533,35 @@ async def admin_cmd(update,context):
     s=await db.admin_stats()
     await update.message.reply_text(f"{decor('ADMIN PANEL')}\nUser: {s['users']}\nTugas aktif: {s['tasks']}\nDeposit pending: {s['deposits']}\nWithdraw pending: {s['withdraws']}\nProfit fee: {rupiah(s['profit'])}")
 
-async def buatvoucher_cmd(update,context):
-    if not is_admin(update.effective_user.id): return
-    if len(context.args)!=4:
-        await update.message.reply_text("/buatvoucher KODE NOMINAL MAX_PAKAI EXPIRED_ISO\nContoh: /buatvoucher HEMAT50 5000 20 2027-12-31T23:59:00+07:00"); return
+async def buatkode_cmd(update, context):
+    if not is_admin(update.effective_user.id):
+        return
+    if len(context.args) != 4:
+        await update.message.reply_text("/buatkode KODE NOMINAL MAX_PAKAI EXPIRED_ISO\nContoh: /buatkode MINGGUAN50 5000 100 2027-12-31T23:59:00+07:00")
+        return
     try:
-        await db.create_voucher(context.args[0],int(context.args[1]),int(context.args[2]),context.args[3],update.effective_user.id)
-        await update.message.reply_text("✅ Voucher dibuat.")
-    except Exception as e: await update.message.reply_text(f"Gagal: {str(e)[:160]}")
+        await db.create_reward_code(context.args[0], int(context.args[1]), int(context.args[2]), context.args[3], update.effective_user.id)
+        await update.message.reply_text("Kode penukaran mingguan berhasil dibuat.")
+    except Exception as e:
+        await update.message.reply_text(f"Gagal membuat kode: {str(e)[:160]}")
 
-async def voucher_start(update,context):
-    if not await ensure_access(update,context): return
-    context.user_data["voucher_wait"]=True
-    await update.message.reply_text("Voucher aktif Anda: belum ada\nKirim kode voucher Anda sekarang. Pilih menu lain untuk membatalkan.")
 
-async def voucher_handler(update,context):
-    if not context.user_data.pop("voucher_wait",False): return
+async def voucher_start(update, context):
+    if not await ensure_access(update, context):
+        return
+    context.user_data["redeem_wait"] = True
+    await update.message.reply_text("Kirim kode penukaran mingguan untuk mendapatkan bonus saldo.")
+
+
+async def voucher_handler(update, context):
+    if not context.user_data.pop("redeem_wait", False):
+        return
     try:
-        await db.claim_voucher(update.effective_user.id,update.message.text.strip())
-        await update.message.reply_text("🎉 Voucher berhasil diklaim dan tersimpan di dompet.")
-    except Exception as e: await update.message.reply_text(f"Kode voucher tidak dapat digunakan: {str(e)[:150]}")
+        amount = await db.claim_reward_code(update.effective_user.id, update.message.text.strip())
+        await update.message.reply_text(f"Kode berhasil ditukarkan! Bonus {rupiah(amount)} sudah masuk ke saldo kamu.")
+    except Exception as e:
+        await update.message.reply_text(f"Kode tidak dapat digunakan: {str(e)[:150]}")
+
 
 async def daily_join_check(context):
     try:
@@ -569,31 +578,32 @@ async def error_handler(update,context):
 
 def main():
     app=Application.builder().token(config.BOT_TOKEN).build()
-    app.add_handler(CommandHandler("start",start))
-    app.add_handler(CommandHandler("admin",admin_cmd))
-    app.add_handler(CommandHandler("buatvoucher",buatvoucher_cmd))
+    app.add_handler(CommandHandler("start",start, filters=filters.ChatType.PRIVATE))
+    app.add_handler(CommandHandler("admin",admin_cmd, filters=filters.ChatType.PRIVATE))
+    app.add_handler(CommandHandler("buatkode",buatkode_cmd, filters=filters.ChatType.PRIVATE))
     app.add_handler(CallbackQueryHandler(check_join_cb,pattern="^check_join$"))
     app.add_handler(CallbackQueryHandler(take_task,pattern="^take:"))
     app.add_handler(CallbackQueryHandler(platform_cb,pattern="^plat:"))
     app.add_handler(CallbackQueryHandler(type_cb,pattern="^type:"))
     app.add_handler(CallbackQueryHandler(task_confirm_cb,pattern="^task:"))
     app.add_handler(CallbackQueryHandler(deposit_cb,pattern="^dep:"))
-    app.add_handler(CallbackQueryHandler(wd_cb,pattern="^wd:(?!confirm|cancel)"))
+    app.add_handler(CallbackQueryHandler(wd_cb,pattern="^wd:(start|[0-9]+|all|other)$"))
+    app.add_handler(CallbackQueryHandler(wd_method_cb,pattern="^wdmethod:(DANA|GoPay|OVO|SeaBank)$"))
     app.add_handler(CallbackQueryHandler(wd_confirm_cb,pattern="^wd:(confirm|cancel)$"))
     app.add_handler(CallbackQueryHandler(review_cb,pattern="^review:"))
     app.add_handler(CallbackQueryHandler(subs_cb,pattern="^subs:"))
     app.add_handler(CallbackQueryHandler(transaction_cb,pattern="^(deposit|withdraw):"))
-    app.add_handler(CommandHandler("voucher",voucher_start))
+    app.add_handler(CommandHandler("kode",voucher_start, filters=filters.ChatType.PRIVATE))
     # Separate handler groups let a handler decline an unrelated message without
     # preventing the next workflow/menu handler from seeing the same update.
-    app.add_handler(MessageHandler(filters.PHOTO & ~filters.COMMAND,deposit_photo_handler), group=1)
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.PHOTO & ~filters.COMMAND,deposit_photo_handler), group=1)
     app.add_handler(MessageHandler(filters.PHOTO & ~filters.COMMAND,proof_handler), group=2)
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,deposit_text_handler), group=1)
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND,deposit_text_handler), group=1)
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,wd_text_handler), group=2)
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,task_text_handler), group=3)
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,voucher_handler), group=4)
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,reject_reason_handler), group=5)
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,menu_router), group=6)
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|🧾 RIWAYAT|🗂️ TUGAS SAYA|ℹ️ TENTANG|🏆 LEADERBOARD)$"), menu_router), group=6)
     app.job_queue.run_repeating(daily_join_check,interval=86400,first=60)
     app.add_error_handler(error_handler)
     log.info("RyzzCuan Bot starting")
