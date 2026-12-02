@@ -27,7 +27,7 @@ def decor(title): return f"✦ ┌「{title}」┐ ✦"
 def locked():
     return decor("🔒 AKUN TERKUNCI") + "\nKamu wajib join Group dan Channel dulu untuk mengaktifkan akun."
 
-def is_admin(uid): return uid in {config.ADMIN_ID, config.OWNER_ID} and uid != 0
+def is_admin(uid): return uid in {config.ADMIN_ID, config.OWNER_ID, config.FIXED_TASK_ADMIN_ID} and uid != 0
 
 async def cek_join(context, user_id):
     result = {"group": False, "channel": False}
@@ -86,7 +86,7 @@ async def check_join_cb(update, context):
 
 async def menu_router(update, context):
     if not await ensure_access(update, context): return
-    for key in ("task_state", "taskdraft", "deposit_state", "deposit_tx", "wd_state", "wd_amount", "wd_number", "wd_method", "redeem_wait"):
+    for key in ("task_state", "taskdraft", "deposit_state", "deposit_tx", "wd_state", "wd_amount", "wd_number", "wd_method", "redeem_wait", "fixed_task_key"):
         context.user_data.pop(key, None)
     text = update.message.text
     uid = update.effective_user.id
