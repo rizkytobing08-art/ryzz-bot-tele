@@ -293,6 +293,16 @@ async def delete_user_unpaid_deposit(tx_id, user_id):
     def call():
         return (_db.table("transactions").delete()
                 .eq("id", str(tx_id)).eq("user_id", int(user_id))
+                .eq("jenis", "deposit").eq("status", "menunggu_bukti")
+                .execute().data or [])
+    return await _run(call)
+
+
+async def delete_all_user_unpaid_deposits(user_id):
+    """Hapus seluruh QRIS belum dibayar milik user saat user memulai ulang deposit."""
+    def call():
+        return (_db.table("transactions").delete()
+                .eq("user_id", int(user_id)).eq("jenis", "deposit")
                 .eq("status", "menunggu_bukti").execute().data or [])
     return await _run(call)
 
