@@ -354,3 +354,89 @@ $$;
 
 revoke all on function public.award_daily_referral_leaderboard(date) from public, anon, authenticated;
 grant execute on function public.award_daily_referral_leaderboard(date) to service_role;
+
+
+-- Komisi referral baru menjadi Rp800. Perbarui referral yang masih menunggu.
+update public.referrals
+set komisi = 800
+where status = 'pending';
+
+-- Buat catatan referral otomatis ketika akun baru dibuat dari link ref_...
+create or replace function public.create_referral_for_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+    if new.referral_by is not null and new.referral_by <> new.id then
+        insert into public.referrals(referrer_id, referred_id, komisi, status)
+        select new.referral_by, new.id, 800, 'pending'
+        where not exists (
+            select 1 from public.referrals r where r.referred_id = new.id
+        );
+    end if;
+    return new;
+end;
+$$;
+
+drop trigger if exists trg_create_referral_for_new_user on public.users;
+create trigger trg_create_referral_for_new_user
+after insert on public.users
+for each row execute function public.create_referral_for_new_user();
+
+-- Peringkat dihitung hanya dari peserta dengan minimal 10 referral.
+-- Peserta di bawah 10 tetap terlihat di leaderboard bot, tetapi tidak mendapat hadiah.
+create or replace function public.award_daily_referral_leaderboard(p_day date)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_awarded integer := 0;
+begin
+    with counts as (
+        select referrer_id as user_id, count(*)::integer as referral_count
+        from public.referrals
+        where created_at >= (p_day::timestamp at time zone 'Asia/Jakarta')
+          and created_at < ((p_day + 1)::timestamp at time zone 'Asia/Jakarta')
+        group by referrer_id
+    ),
+    ranked as (
+        select user_id, referral_count,
+               row_number() over (order by referral_count desc, user_id asc)::integer as rank_position
+        from counts
+        where referral_count >= 10
+    ),
+    inserted as (
+        insert into public.daily_referral_leaderboard_rewards
+            (reward_date, user_id, referral_count, rank_position, reward_amount)
+        select p_day, user_id, referral_count, rank_position,
+               case rank_position when 1 then 5000 when 2 then 3000 when 3 then 1500 end
+        from ranked
+        where rank_position <= 3
+        on conflict do nothing
+        returning user_id, reward_amount, rank_position
+    ),
+    credited as (
+        update public.users u
+        set saldo = coalesce(u.saldo, 0) + i.reward_amount
+        from inserted i
+        where u.id = i.user_id
+        returning u.id, i.reward_amount, i.rank_position
+    )
+    insert into public.transactions(user_id, jenis, jumlah, keterangan, status)
+    select id, 'daily_referral_bonus', reward_amount,
+           'Bonus leaderboard referral harian peringkat ' || rank_position || ' tanggal ' || p_day,
+           'approved'
+    from credited;
+
+    get diagnostics v_awarded = row_count;
+    return v_awarded;
+end;
+$$;
+
+revoke all on function public.create_referral_for_new_user() from public, anon, authenticated;
+revoke all on function public.award_daily_referral_leaderboard(date) from public, anon, authenticated;
+grant execute on function public.award_daily_referral_leaderboard(date) to service_role;
