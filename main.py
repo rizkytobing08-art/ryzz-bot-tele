@@ -1016,8 +1016,13 @@ async def create_deposit(q,context,amount):
                     qris_file,
                     caption=(
                         f"✦ 𝗗𝗘𝗣𝗢𝗦𝗜𝗧 𝗥𝗬𝗭𝗭𝗖𝗨𝗔𝗡 ✦\n"
-                        f"Nominal: {rupiah(amount)}\n"
-                        "⏳ QRIS berlaku 15 menit.\n\n"
+                        "╭────────────────────\n"
+                        f"│ 🧾 ID DEPOSIT\n"
+                        f"│ {tx['id']}\n"
+                        "├────────────────────\n"
+                        f"│ 💵 Nominal: {rupiah(amount)}\n"
+                        "│ ⏳ Berlaku: 15 menit\n"
+                        "╰────────────────────\n\n"
                         "1. Scan QRIS dan selesaikan pembayaran.\n"
                         "2. Tekan tombol SUDAH BAYAR.\n"
                         "3. Kirim bukti transfer pada chat ini.\n\n"
