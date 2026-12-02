@@ -23,11 +23,29 @@ async def get_user(user_id):
 
 async def create_user(user_id, username=None, first_name=None, referral_by=None):
     def call():
-        existing = _db.table("users").select("*").eq("id", int(user_id)).limit(1).execute().data
+        uid = int(user_id)
+        referrer_id = int(referral_by) if referral_by and int(referral_by) != uid else None
+        existing = _db.table("users").select("*").eq("id", uid).limit(1).execute().data
         if existing:
-            return existing[0]
-        payload = {"id": int(user_id), "username": username, "first_name": first_name,
-                   "referral_by": int(referral_by) if referral_by and int(referral_by) != int(user_id) else None}
+            current = existing[0]
+            updates = {}
+            if username is not None and current.get("username") != username:
+                updates["username"] = username
+            if first_name is not None and current.get("first_name") != first_name:
+                updates["first_name"] = first_name
+            # Referral hanya boleh dipasang sekali dan tidak menimpa pengundang lama.
+            if referrer_id and not current.get("referral_by"):
+                valid_referrer = (_db.table("users").select("id")
+                                  .eq("id", referrer_id).limit(1).execute().data or [])
+                if valid_referrer:
+                    updates["referral_by"] = referrer_id
+            if updates:
+                changed = (_db.table("users").update(updates)
+                           .eq("id", uid).execute().data or [])
+                return changed[0] if changed else {**current, **updates}
+            return current
+        payload = {"id": uid, "username": username, "first_name": first_name,
+                   "referral_by": referrer_id}
         return _db.table("users").insert(payload).execute().data[0]
     return await _run(call)
 
