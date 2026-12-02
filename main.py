@@ -38,17 +38,17 @@ def notif_transaksi(judul, txid, nama, jumlah, metode, status, catatan=""):
         ("Status", status),
     ]
     lebar = max(len(label) for label, _ in rows)
-    isi = "\\n".join(
+    isi = "\n".join(
         f"{html.escape(label.ljust(lebar))} : {html.escape(str(value))}"
         for label, value in rows
     )
     if catatan:
-        isi += f"\\n\\n{html.escape(catatan)}"
+        isi += f"\n\n{html.escape(catatan)}"
     return (
-        f"💸 <b>{html.escape(judul)}</b> 💸\\n"
-        "━━━━━━━━━━━━━━━━━━━━\\n"
+        f"💸 <b>{html.escape(judul)}</b> 💸\n"
+        "━━━━━━━━━━━━━━━━━━━━\n"
         f"<pre>{isi}</pre>"
-        "━━━━━━━━━━━━━━━━━━━━\\n"
+        "━━━━━━━━━━━━━━━━━━━━\n"
         "<b>✦ RYZZCUAN ✦</b>"
     )
 
