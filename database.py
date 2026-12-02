@@ -202,6 +202,15 @@ async def set_task_status(task_id, status):
 
 
 # Tugas tetap RyzzCuan
+async def revoke_referral_commission(user_id):
+    """Cabut komisi referral jika pengguna yang diundang tidak lagi memenuhi syarat join."""
+    def call():
+        return _db.rpc("revoke_referral_commission", {
+            "p_user_id": int(user_id)
+        }).execute().data
+    return await _run(call)
+
+
 async def get_fixed_task_history(user_id):
     def call():
         return _db.table("fixed_task_submissions").select("task_key,status").eq("user_id", int(user_id)).execute().data or []
