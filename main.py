@@ -139,9 +139,10 @@ async def menu_router(update, context):
     text = update.message.text
     uid = update.effective_user.id
     if text == "⚡ AMBIL TUGAS":
-        history = await db.get_fixed_task_history(uid)
+        fixed_enabled = await db.get_fixed_tasks_enabled()
+        history = await db.get_fixed_task_history(uid) if fixed_enabled else []
         blocked = {x["task_key"] for x in history if x["status"] in ("pending", "approved")}
-        available_fixed = [x for x in FIXED_TASKS if x["key"] not in blocked]
+        available_fixed = [x for x in FIXED_TASKS if x["key"] not in blocked] if fixed_enabled else []
         if available_fixed:
             # Satu klik Ambil Tugas memberikan tepat satu tugas tetap secara acak.
             fixed = random.choice(available_fixed)
@@ -924,6 +925,24 @@ async def buatkode_cmd(update, context):
         await update.message.reply_text(f"Gagal membuat kode: {str(e)[:160]}")
 
 
+async def tugastetap_cmd(update, context):
+    if not is_admin(update.effective_user.id):
+        return
+    if len(context.args) != 1 or context.args[0].lower() not in ("on", "off"):
+        enabled = await db.get_fixed_tasks_enabled()
+        status = "AKTIF" if enabled else "NONAKTIF"
+        await update.message.reply_text(
+            f"Tugas tetap saat ini: {status}\\nGunakan /tugastetap on atau /tugastetap off."
+        )
+        return
+    enabled = context.args[0].lower() == "on"
+    await db.set_fixed_tasks_enabled(enabled)
+    await update.message.reply_text(
+        "✅ Tugas tetap berhasil diaktifkan." if enabled
+        else "⏸️ Tugas tetap dinonaktifkan. Pengguna tidak akan mendapat tugas tetap baru."
+    )
+
+
 async def voucher_start(update, context):
     if not await ensure_access(update, context):
         return
@@ -965,6 +984,8 @@ async def expired_deposit_cleanup(context):
 async def promo_fixed_task(context):
     """Promosikan salah satu tugas tetap setiap 30 menit ke channel info."""
     try:
+        if not await db.get_fixed_tasks_enabled():
+            return
         task = random.choice(FIXED_TASKS)
         message = (
             "💸 MAU TAMBAH SALDO? 💸\n"
@@ -1021,6 +1042,7 @@ def main():
     app.add_handler(CommandHandler("start",start, filters=filters.ChatType.PRIVATE))
     app.add_handler(CommandHandler("admin",admin_cmd, filters=filters.ChatType.PRIVATE))
     app.add_handler(CommandHandler("buatkode",buatkode_cmd, filters=filters.ChatType.PRIVATE))
+    app.add_handler(CommandHandler("tugastetap",tugastetap_cmd, filters=filters.ChatType.PRIVATE))
     app.add_handler(CallbackQueryHandler(private_callback_guard), group=-1)
     app.add_handler(CallbackQueryHandler(check_join_cb,pattern="^check_join$"))
     app.add_handler(CallbackQueryHandler(take_task,pattern="^take:"))
