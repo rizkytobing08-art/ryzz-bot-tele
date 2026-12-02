@@ -1040,7 +1040,7 @@ async def deposit_photo_handler(update, context):
 async def withdraw_start(update, context):
     saldo = await db.get_saldo(update.effective_user.id)
     context.user_data["wd_state"] = "amount"
-    amounts = [15000, 20000, 25000, 50000, 100000]
+    amounts = [15000, 20000, 25000, 50000, 100000, 150000]
     available_amounts = [
         amount for amount in amounts
         if config.MIN_WITHDRAW <= amount <= config.MAX_WITHDRAW
