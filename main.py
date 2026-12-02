@@ -311,10 +311,10 @@ async def fixed_task_take_cb(update, context):
 
 async def fixed_task_review_cb(update, context):
     q = update.callback_query
-    await q.answer()
     if q.from_user.id != config.FIXED_TASK_ADMIN_ID and not is_admin(q.from_user.id):
         await q.answer("Khusus admin tugas tetap.", show_alert=True)
         return
+    await q.answer()
     _, action, sid = q.data.split(":", 2)
     status = "approved" if action == "approve" else "rejected"
     sub = await db.get_fixed_task_submission(sid)
@@ -798,8 +798,11 @@ async def subs_cb(update,context):
             reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ APPROVE",callback_data=f"review:approve:{s['id']}"),InlineKeyboardButton("❌ REJECT",callback_data=f"review:reject:{s['id']}")]]))
 
 async def transaction_cb(update,context):
-    q=update.callback_query; await q.answer()
-    if not is_admin(q.from_user.id): await q.answer("Khusus admin.",show_alert=True); return
+    q=update.callback_query
+    if not is_admin(q.from_user.id):
+        await q.answer("Khusus admin.",show_alert=True)
+        return
+    await q.answer()
     kind,action,txid=q.data.split(":")
     tx=await db.get_transaction(txid)
     if not tx: await q.message.reply_text("Transaksi tidak ditemukan."); return
