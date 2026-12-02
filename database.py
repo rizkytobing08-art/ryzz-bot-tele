@@ -199,3 +199,34 @@ async def complete_referral_if_eligible(user_id):
 
 async def set_task_status(task_id, status):
     return await _run(lambda: _db.table("tasks").update({"status": status}).eq("id", str(task_id)).execute().data)
+
+
+# Tugas tetap RyzzCuan
+async def get_fixed_task_history(user_id):
+    def call():
+        return _db.table("fixed_task_submissions").select("task_key,status").eq("user_id", int(user_id)).execute().data or []
+    return await _run(call)
+
+
+async def submit_fixed_task(task_key, user_id, reward, photo_id, proof_text):
+    def call():
+        return _db.rpc("submit_fixed_task", {
+            "p_task_key": str(task_key), "p_user_id": int(user_id),
+            "p_reward": int(reward), "p_photo": str(photo_id),
+            "p_text": str(proof_text or "")
+        }).execute().data
+    return await _run(call)
+
+
+async def get_fixed_task_submission(submission_id):
+    data = await rows("fixed_task_submissions", id=str(submission_id))
+    return data[0] if data else None
+
+
+async def review_fixed_task_submission(submission_id, status, reviewer_id, reason=None):
+    def call():
+        return _db.rpc("review_fixed_task_submission", {
+            "p_submission_id": str(submission_id), "p_status": str(status),
+            "p_reviewer_id": int(reviewer_id), "p_reason": reason
+        }).execute().data
+    return await _run(call)
