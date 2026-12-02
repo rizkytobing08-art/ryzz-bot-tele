@@ -119,6 +119,40 @@ async def create_referral(referrer_id, referred_id, komisi=800, status="pending"
         "komisi": int(komisi), "status": status
     }).execute().data[0])
 
+async def ensure_referral_record(referred_id, komisi):
+    """Buat/backfill catatan referral dari users.referral_by, tanpa mengganti pengundang."""
+    def call():
+        referred_rows = (_db.table("users").select("id,referral_by")
+                         .eq("id", int(referred_id)).limit(1).execute().data or [])
+        if not referred_rows:
+            return None
+        referrer_id = referred_rows[0].get("referral_by")
+        if not referrer_id or int(referrer_id) == int(referred_id):
+            return None
+        referrer_rows = (_db.table("users").select("id")
+                         .eq("id", int(referrer_id)).limit(1).execute().data or [])
+        if not referrer_rows:
+            return None
+        existing = (_db.table("referrals").select("*")
+                    .eq("referred_id", int(referred_id)).limit(1).execute().data or [])
+        if existing:
+            return existing[0]
+        try:
+            return (_db.table("referrals").insert({
+                "referrer_id": int(referrer_id),
+                "referred_id": int(referred_id),
+                "komisi": int(komisi),
+                "status": "pending"
+            }).execute().data or [None])[0]
+        except Exception:
+            # Aman terhadap dua update /start yang datang hampir bersamaan.
+            existing = (_db.table("referrals").select("*")
+                        .eq("referred_id", int(referred_id)).limit(1).execute().data or [])
+            if existing:
+                return existing[0]
+            raise
+    return await _run(call)
+
 async def create_withdraw(user_id, amount, nomor_dana, method="DANA"):
     return await _run(lambda: _db.rpc("create_withdraw_v2", {
         "p_user_id": int(user_id), "p_amount": int(amount),
