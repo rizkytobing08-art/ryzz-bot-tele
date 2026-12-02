@@ -125,7 +125,7 @@ async def activate_referral_and_notify(context, user_id):
     referral = await db.get_referral(user_id)
     if not referral or referral.get("status") != "pending":
         return
-    # Pastikan nilai komisi pada record pending sudah Rp1.500 sebelum RPC membayarnya.
+    # Pastikan nilai komisi pada record pending mengikuti pengaturan terbaru sebelum RPC membayarnya.
     await db.set_pending_referral_commission(user_id, config.KOMISI_REFERRAL)
     await db.complete_referral_if_eligible(user_id)
     updated = await db.get_referral(user_id)
@@ -170,6 +170,12 @@ async def ensure_access(update, context, create=False):
     if u and u.get("is_banned"):
         await update.effective_message.reply_text("⛔ Akun kamu dibatasi admin.")
         return False
+    # Pastikan referral tersimpan dari users.referral_by. Ini juga memulihkan
+    # referral lama yang sebelumnya belum dibuatkan baris di tabel referrals.
+    try:
+        await db.ensure_referral_record(user.id, config.KOMISI_REFERRAL)
+    except Exception:
+        log.exception("gagal membuat/memulihkan referral untuk user %s", user.id)
     ok, _ = await cek_join(context, user.id)
     if not ok:
         await db.update_join_status(user.id, False)
