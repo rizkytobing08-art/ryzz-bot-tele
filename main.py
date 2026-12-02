@@ -224,7 +224,7 @@ async def menu_router(update, context):
         ]
         await update.message.reply_text(
             f"{decor('📥 RIWAYAT DEPOSIT')}\n\n"
-            + ("\n\n".join(lines) if lines else "Belum ada riwayat deposit.")
+            + ("\n\n".join(lines) if lines else "Belum ada riwayat yang berlaku.")
         )
     elif text == "📤 RIWAYAT PENARIKAN":
         txs = await db.get_user_withdraw_history(uid, 20)
@@ -239,7 +239,7 @@ async def menu_router(update, context):
         ]
         await update.message.reply_text(
             f"{decor('📤 RIWAYAT PENARIKAN')}\n\n"
-            + ("\n\n".join(lines) if lines else "Belum ada riwayat penarikan.")
+            + ("\n\n".join(lines) if lines else "Belum ada riwayat yang berlaku.")
         )
     elif text == "🌟 REFERRAL":
         stats = await db.referral_stats(uid)
