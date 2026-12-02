@@ -102,7 +102,7 @@ async def get_referral(user_id):
     data = await rows("referrals", referred_id=int(user_id))
     return data[0] if data else None
 
-async def create_referral(referrer_id, referred_id, komisi=600, status="pending"):
+async def create_referral(referrer_id, referred_id, komisi=800, status="pending"):
     return await _run(lambda: _db.table("referrals").insert({
         "referrer_id": int(referrer_id), "referred_id": int(referred_id),
         "komisi": int(komisi), "status": status
@@ -273,7 +273,7 @@ async def get_user_submission_history(user_id, limit=30):
     return await _run(call)
 
 
-async def get_daily_referral_leaderboard(day_start_iso, day_end_iso, limit=10):
+async def get_daily_referral_leaderboard(day_start_iso, day_end_iso, limit=50):
     def call():
         rows_ = (_db.table("referrals").select("referrer_id,referred_id")
                  .gte("created_at", day_start_iso).lt("created_at", day_end_iso)
@@ -282,8 +282,16 @@ async def get_daily_referral_leaderboard(day_start_iso, day_end_iso, limit=10):
         for row in rows_:
             uid = int(row["referrer_id"])
             counts[uid] = counts.get(uid, 0) + 1
-        ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0]))[:limit]
-        return [{"user_id": uid, "count": count} for uid, count in ranked]
+        ordered = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+        qualified = [(uid, count) for uid, count in ordered if count >= 10]
+        prizes = {uid: (5000 if rank == 1 else 3000 if rank == 2 else 1500)
+                  for rank, (uid, _) in enumerate(qualified[:3], 1)}
+        return [
+            {"user_id": uid, "count": count, "qualified": count >= 10,
+             "eligible_rank": next((rank for rank, (q_uid, _) in enumerate(qualified, 1) if q_uid == uid), None),
+             "prize": prizes.get(uid, 0)}
+            for uid, count in ordered[:limit]
+        ]
     return await _run(call)
 
 
@@ -291,3 +299,18 @@ async def award_daily_referral_leaderboard(day_iso):
     return await _run(lambda: _db.rpc("award_daily_referral_leaderboard", {
         "p_day": day_iso
     }).execute().data)
+
+
+
+async def get_user_activity_stats(user_id):
+    def call():
+        refs = (_db.table("referrals").select("referred_id")
+                .eq("referrer_id", int(user_id)).execute().data or [])
+        regular = (_db.table("submissions").select("id")
+                   .eq("user_id", int(user_id)).eq("status", "approved")
+                   .execute().data or [])
+        fixed = (_db.table("fixed_task_submissions").select("id")
+                 .eq("user_id", int(user_id)).eq("status", "approved")
+                 .execute().data or [])
+        return {"referrals": len(refs), "completed_tasks": len(regular) + len(fixed)}
+    return await _run(call)
