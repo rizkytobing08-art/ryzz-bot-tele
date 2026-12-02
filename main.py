@@ -13,7 +13,7 @@ log = logging.getLogger("ryzzcuan")
 
 MENU = [
     ["⚡ AMBIL TUGAS", "💎 BUAT TUGAS"],
-    ["🎁 REDEEM", "💰 DOMPET"],
+    ["🎟️ KODE PENUKARAN", "💰 DOMPET"],
     ["💳 DEPOSIT", "🌟 REFERRAL"],
     ["🧾 RIWAYAT", "🗂️ TUGAS SAYA"],
     ["ℹ️ TENTANG", "🏆 LEADERBOARD"],
@@ -71,7 +71,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await db.create_user(u.id, u.username, u.first_name, ref)
     if not await ensure_access(update, context):
         return
-    await update.message.reply_text(decor("💎 RYZZCUAN BOT") + "\nHalo! Siap cuan dari tugas? Pilih menu di bawah yaa ✨", reply_markup=keyboard())
+    await update.message.reply_text(decor("💎 RYZZCUAN BOT") + "\nHalo! Selamat datang di RyzzCuan Bot. Gunakan tombol menu kapan saja.", reply_markup=keyboard())
 
 async def check_join_cb(update, context):
     q = update.callback_query
@@ -111,11 +111,12 @@ async def menu_router(update, context):
         txs = await db.get_user_transactions(uid, 10)
         history = "\n".join(f"• {x['jenis']} {rupiah(x['jumlah'])} — {x['status']}" for x in txs) or "Belum ada transaksi."
         await update.message.reply_text(f"{decor('💰 DOMPET')}\nSaldo: {rupiah(saldo)}\nTotal earning: {rupiah(u.get('total_earning',0))}\nVoucher aktif: {len(vouchers)}\n\nRiwayat:\n{history}\n\nMin tarik 10rb - Max 100rb per transaksi.",
-            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("💸 TARIK SALDO", callback_data="withdraw:start")]]))
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("💸 TARIK SALDO", callback_data="wd:start")]]))
     elif text == "💳 DEPOSIT":
         await deposit_menu(update, context)
-    elif text == "🎁 REDEEM":
-        await withdraw_start(update, context)
+    elif text == "🎟️ KODE PENUKARAN":
+        context.user_data["redeem_wait"] = True
+        await update.message.reply_text("Kirim kode penukaran mingguan yang kamu punya.")
     elif text == "🧾 RIWAYAT":
         txs = await db.get_user_transactions(uid, 15)
         lines = [f"{'🟡' if x['status'] in ('pending','menunggu_bukti') else '🟢' if x['status']=='approved' else '🔴'} {x['jenis']} {rupiah(x['jumlah'])} — {x['status']}" for x in txs]
@@ -137,7 +138,7 @@ async def menu_router(update, context):
     elif text == "🏆 LEADERBOARD":
         await update.message.reply_text("Leaderboard mingguan akan ditampilkan setelah data earning tersedia.")
     else:
-        await update.message.reply_text("Pilih menu yang tersedia ya.", reply_markup=keyboard())
+        return
 
 async def take_task(update, context):
     q = update.callback_query; await q.answer()
@@ -191,7 +192,7 @@ PLATFORM_TYPES = {
 async def platform_cb(update, context):
     q=update.callback_query; await q.answer()
     if not await callback_access(q, context): return
-    p=q.data.split(":",1)[1]; context.user_data["taskdraft"]={"platform":p}
+    p=q.data.split(":",1)[1]; context.user_data["taskdraft"]={"platform":p, "free_task": is_admin(q.from_user.id)}
     opts=PLATFORM_TYPES[p]
     rows_k=[[InlineKeyboardButton(x,callback_data=f"type:{x}") for x in opts[i:i+2]] for i in range(0,len(opts),2)]
     await q.message.reply_text("Pilih jenis tugas:",reply_markup=InlineKeyboardMarkup(rows_k))
