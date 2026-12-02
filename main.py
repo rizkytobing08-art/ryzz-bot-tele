@@ -446,7 +446,7 @@ async def proof_handler(update, context):
                 photo = pending["photo"]
                 caption = pending["caption"]
             else:
-                reward = random.randint(100, 300)
+                reward = random.randint(400, 600)
                 result = await db.submit_fixed_task(fixed_key, user.id, reward, photo, caption)
                 context.user_data["pending_fixed_submission"] = {
                     "id": result, "reward": reward, "photo": photo, "caption": caption
@@ -512,8 +512,7 @@ async def proof_handler(update, context):
     except Exception as e:
         log.exception("Gagal mengirim bukti tugas ke admin")
         await update.message.reply_text(
-            "✦ Bukti belum berhasil dikirim ke admin. Data bukti tetap disimpan; kirim ulang foto yang sama beberapa saat lagi.\n"
-            f"Detail: {str(e)[:160]}"
+            "✦ Bukti belum berhasil diproses. Data bukti tetap tersimpan. Hubungi admin @ryzzoffc (ID: 9197034086) agar dapat diperiksa dan diteruskan."
         )
 
 FIXED_TASKS = [
@@ -540,7 +539,7 @@ def build_fixed_task_guide(task):
     return (
         f"{decor('TUGAS TERSEDIA')}\n"
         f"✦ {task['title']}\n"
-        "💰 Reward: Rp100–Rp300\n"
+        "💰 Reward: Rp400–Rp600\n"
         "✦ Slot: UNLIMITED\n\n"
         f"{random.choice(variants)}\n\n"
         f"1️⃣ Buka link berikut: {task['link']}\n"
