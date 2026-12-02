@@ -27,27 +27,65 @@ def keyboard():
 def rupiah(n): return "Rp " + f"{int(n):,}".replace(",", ".")
 def decor(title): return f"✦ ┌「{title}」┐ ✦"
 def locked():
-    return decor("🔒 AKUN TERKUNCI") + "\nKamu wajib join Group dan Channel dulu untuk mengaktifkan akun."
+    return decor("🔒 AKUN TERKUNCI") + "\nKamu wajib join 1 Group dan 2 Channel dulu untuk mengaktifkan akun."
 
 def is_admin(uid): return uid in {config.ADMIN_ID, config.OWNER_ID, config.FIXED_TASK_ADMIN_ID} and uid != 0
 
 async def cek_join(context, user_id):
-    result = {"group": False, "channel": False}
-    for key, chat_id in (("group", config.GROUP_ID), ("channel", config.CHANNEL_ID)):
-        if not chat_id: continue
+    targets = [
+        ("group", config.GROUP_ID),
+        ("channel_1", config.CHANNEL_ID),
+        ("channel_2", config.CHANNEL2_ID),
+    ]
+    result = {}
+    seen = set()
+    for key, chat_id in targets:
+        if not chat_id or chat_id in seen:
+            continue
+        seen.add(chat_id)
         try:
             member = await context.bot.get_chat_member(chat_id=chat_id, user_id=user_id)
             result[key] = member.status not in ("left", "kicked")
         except TelegramError as e:
+            result[key] = False
             log.warning("Gagal cek %s %s: %s", key, user_id, e)
-    return bool(result["group"] and result["channel"]), result
+    # Semua tujuan wajib diikuti; konfigurasi yang kosong dianggap belum lengkap.
+    configured = [chat_id for _, chat_id in targets if chat_id]
+    return bool(len(seen) == 3 and all(result.get(key, False) for key, chat_id in targets if chat_id)), result
 
 def join_markup():
     return InlineKeyboardMarkup([
-        [InlineKeyboardButton("📢 Join Group", url=config.GROUP_LINK),
-         InlineKeyboardButton("📣 Join Channel", url=config.CHANNEL_LINK)],
+        [InlineKeyboardButton("📢 Join Group", url=config.GROUP_LINK)],
+        [InlineKeyboardButton("📣 Join Channel 1", url=config.CHANNEL_LINK),
+         InlineKeyboardButton("📣 Join Channel 2", url=config.CHANNEL2_LINK)],
         [InlineKeyboardButton("✅ CEK SUDAH JOIN", callback_data="check_join")]
     ])
+
+async def activate_referral_and_notify(context, user_id):
+    referral = await db.get_referral(user_id)
+    if not referral or referral.get("status") != "pending":
+        return
+    await db.complete_referral_if_eligible(user_id)
+    updated = await db.get_referral(user_id)
+    if not updated or updated.get("status") != "paid":
+        return
+    referrer_id = int(updated["referrer_id"])
+    referred = await db.get_user(user_id)
+    referrer = await db.get_user(referrer_id)
+    referred_name = (referred or {}).get("first_name") or str(user_id)
+    referrer_name = (referrer or {}).get("username")
+    referrer_label = "@" + referrer_name if referrer_name else str(referrer_id)
+    channel_id = config.PROMO_CHANNEL_ID or config.CHANNEL2_ID
+    try:
+        await context.bot.send_message(
+            chat_id=channel_id,
+            text=("🎉 REFERRAL BERHASIL DIAKTIFKAN!\\n"
+                  f"👤 Pengundang: {referrer_label} (ID: {referrer_id})\\n"
+                  f"👥 Pengguna baru: {referred_name} (ID: {user_id})\\n"
+                  f"💰 Komisi: {rupiah(updated.get('komisi', config.KOMISI_REFERRAL))}")
+        )
+    except TelegramError:
+        log.exception("Gagal mengirim pengumuman referral ke channel info")
 
 async def ensure_access(update, context, create=False):
     user = update.effective_user
@@ -64,9 +102,9 @@ async def ensure_access(update, context, create=False):
         return False
     await db.update_join_status(user.id, True)
     try:
-        await db.complete_referral_if_eligible(user.id)
+        await activate_referral_and_notify(context, user.id)
     except Exception:
-        log.exception("referral payout check failed for user %s", user.id)
+        log.exception("referral activation/notification failed for user %s", user.id)
     return True
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -87,9 +125,9 @@ async def check_join_cb(update, context):
     if ok:
         await db.update_join_status(q.from_user.id, True)
         try:
-            await db.complete_referral_if_eligible(q.from_user.id)
+            await activate_referral_and_notify(context, q.from_user.id)
         except Exception:
-            log.exception("referral payout check failed for user %s", q.from_user.id)
+            log.exception("referral activation/notification failed for user %s", q.from_user.id)
         await q.message.reply_text("✅ Join berhasil diverifikasi! Akun kamu aktif.", reply_markup=keyboard())
     else:
         await q.message.reply_text(locked(), reply_markup=join_markup())
