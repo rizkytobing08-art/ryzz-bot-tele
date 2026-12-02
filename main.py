@@ -1043,7 +1043,7 @@ async def create_deposit(q,context,amount):
                     caption=(
                         f"✦ 𝗗𝗘𝗣𝗢𝗦𝗜𝗧 𝗥𝗬𝗭𝗭𝗖𝗨𝗔𝗡 ✦\n"
                         "╭──────────────────────\n"
-                        f"│ 🧾 ID      : {deposit_code}\n"
+                        f"│ ID : {deposit_code}\n"
                         f"│ 💵 Nominal : {rupiah(amount)}\n"
                         "│ ⏳ Berlaku : 15 menit\n"
                         "╰──────────────────────\n\n"
