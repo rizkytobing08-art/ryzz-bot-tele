@@ -205,6 +205,13 @@ async def approve_deposit(tx_id):
 async def reject_deposit(tx_id, reason="Bukti tidak sesuai"):
     return await _run(lambda: _db.rpc("reject_deposit", {"p_tx_id": str(tx_id), "p_reason": reason}).execute().data)
 
+async def set_pending_referral_commission(user_id, amount):
+    """Atur nominal komisi sebelum RPC membayar referral yang memenuhi syarat."""
+    return await _run(lambda: _db.table("referrals").update({
+        "komisi": int(amount)
+    }).eq("referred_id", int(user_id)).eq("status", "pending").execute().data)
+
+
 async def complete_referral_if_eligible(user_id):
     return await _run(lambda: _db.rpc("pay_referral_if_eligible", {"p_user_id": int(user_id)}).execute().data)
 
