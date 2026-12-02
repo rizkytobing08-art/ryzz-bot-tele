@@ -146,6 +146,52 @@ async def check_join_cb(update, context):
     else:
         await q.message.reply_text(locked(), reply_markup=join_markup())
 
+
+async def history_redeem_router(update, context):
+    """Handler khusus untuk redeem dan riwayat agar selalu mendapat balasan."""
+    if not await ensure_access(update, context):
+        return
+    text = (update.message.text or "").strip()
+    uid = update.effective_user.id
+    try:
+        if text == "🎟️ KODE PENUKARAN":
+            await update.message.reply_text(
+                f"{decor('🎟️ KODE REDEEM')}\\n\\n"
+                "Kode redeem belum tersedia. Coba lagi nanti."
+            )
+        elif text == "📥 RIWAYAT DEPOSIT":
+            txs = await db.get_user_deposit_history(uid, 20)
+            labels = {
+                "pending": "Menunggu konfirmasi admin",
+                "approved": "Berhasil",
+                "rejected": "Ditolak",
+                "menunggu_bukti": "Menunggu bukti transfer",
+            }
+            lines = [
+                f"✦ {rupiah(x.get('jumlah', 0))} | {labels.get(x.get('status'), x.get('status', '-'))}\\n"
+                f"  {str(x.get('created_at') or '-')[:16]}"
+                for x in txs
+            ]
+            body = "\\n\\n".join(lines) if lines else "Belum ada riwayat yang berlaku."
+            await update.message.reply_text(f"{decor('📥 RIWAYAT DEPOSIT')}\\n\\n{body}")
+        elif text == "📤 RIWAYAT PENARIKAN":
+            txs = await db.get_user_withdraw_history(uid, 20)
+            labels = {
+                "pending": "Menunggu konfirmasi admin",
+                "approved": "Berhasil",
+                "rejected": "Ditolak",
+            }
+            lines = [
+                f"✦ {rupiah(x.get('jumlah', 0))} | {labels.get(x.get('status'), x.get('status', '-'))}\\n"
+                f"  {str(x.get('created_at') or '-')[:16]}"
+                for x in txs
+            ]
+            body = "\\n\\n".join(lines) if lines else "Belum ada riwayat yang berlaku."
+            await update.message.reply_text(f"{decor('📤 RIWAYAT PENARIKAN')}\\n\\n{body}")
+    except Exception:
+        log.exception("Gagal memproses menu %r untuk user %s", text, uid)
+        await update.message.reply_text("Maaf, menu belum dapat dimuat. Coba lagi sebentar.")
+
 async def menu_router(update, context):
     if not await ensure_access(update, context): return
     for key in ("task_state", "taskdraft", "deposit_state", "deposit_tx", "wd_state", "wd_amount", "wd_number", "wd_method", "redeem_wait", "fixed_task_key", "submission_task"):
@@ -1259,7 +1305,8 @@ def main():
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND & ~filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|📥 RIWAYAT DEPOSIT|📤 RIWAYAT PENARIKAN|🗂️ TUGAS SAYA|ℹ️ TENTANG|🏆 LEADERBOARD)$"),task_text_handler), group=3)
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND & ~filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|📥 RIWAYAT DEPOSIT|📤 RIWAYAT PENARIKAN|🗂️ TUGAS SAYA|ℹ️ TENTANG|🏆 LEADERBOARD)$"),voucher_handler), group=4)
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND & ~filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|📥 RIWAYAT DEPOSIT|📤 RIWAYAT PENARIKAN|🗂️ TUGAS SAYA|ℹ️ TENTANG|🏆 LEADERBOARD)$"),reject_reason_handler), group=5)
-    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|📥 RIWAYAT DEPOSIT|📤 RIWAYAT PENARIKAN|🗂️ TUGAS SAYA|ℹ️ TENTANG|🏆 LEADERBOARD)$"), menu_router), group=6)
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.Regex(r"^(🎟️ KODE PENUKARAN|📥 RIWAYAT DEPOSIT|📤 RIWAYAT PENARIKAN)$"), history_redeem_router), group=0)
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|🗂️ TUGAS SAYA|ℹ️ TENTANG|🏆 LEADERBOARD)$"), menu_router), group=6)
     app.job_queue.run_repeating(daily_join_check,interval=86400,first=60)
     app.job_queue.run_repeating(expired_deposit_cleanup,interval=60,first=60)
     app.job_queue.run_repeating(promo_fixed_task,interval=1800,first=20)
