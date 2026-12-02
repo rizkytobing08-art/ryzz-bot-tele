@@ -153,11 +153,14 @@ async def history_redeem_router(update, context):
         return
     text = (update.message.text or "").strip()
     uid = update.effective_user.id
+    # Tekan menu selalu mengakhiri sesi input WD agar teks tombol tidak dianggap nominal.
+    for key in ("wd_state", "wd_amount", "wd_number", "wd_method", "wd_waiting_number"):
+        context.user_data.pop(key, None)
     try:
         if text == "🎟️ KODE PENUKARAN":
             await update.message.reply_text(
                 f"{decor('🎟️ KODE REDEEM')}\n\n"
-                "Kode redeem belum tersedia. Coba lagi nanti."
+                "✦ Belum ada kode redeem yang tersedia. ✦"
             )
         elif text == "📥 RIWAYAT DEPOSIT":
             txs = await db.get_user_deposit_history(uid, 20)
@@ -172,7 +175,7 @@ async def history_redeem_router(update, context):
                 f"  {str(x.get('created_at') or '-')[:16]}"
                 for x in txs
             ]
-            body = "\n\n".join(lines) if lines else "Belum ada riwayat yang berlaku."
+            body = "\n\n".join(lines) if lines else "Belum ada transaksi yang berjalan."
             await update.message.reply_text(f"{decor('📥 RIWAYAT DEPOSIT')}\n\n{body}")
         elif text == "📤 RIWAYAT PENARIKAN":
             txs = await db.get_user_withdraw_history(uid, 20)
@@ -194,7 +197,7 @@ async def history_redeem_router(update, context):
 
 async def menu_router(update, context):
     if not await ensure_access(update, context): return
-    for key in ("task_state", "taskdraft", "deposit_state", "deposit_tx", "wd_state", "wd_amount", "wd_number", "wd_method", "redeem_wait", "fixed_task_key", "submission_task"):
+    for key in ("task_state", "taskdraft", "deposit_state", "deposit_tx", "wd_state", "wd_amount", "wd_number", "wd_method", "wd_waiting_number", "redeem_wait", "fixed_task_key", "submission_task"):
         context.user_data.pop(key, None)
     text = update.message.text
     uid = update.effective_user.id
@@ -252,9 +255,7 @@ async def menu_router(update, context):
     elif text == "🎟️ KODE PENUKARAN":
         await update.message.reply_text(
             f"{decor('🎟️ KODE REDEEM')}\n\n"
-            "✦ Kode redeem belum tersedia.\n"
-            "✦ Coba lagi nanti.\n\n"
-            "Terima kasih sudah menunggu informasi dari RyzzCuan."
+            "✦ Belum ada kode redeem yang tersedia. ✦"
         )
     elif text == "📥 RIWAYAT DEPOSIT":
         txs = await db.get_user_deposit_history(uid, 20)
