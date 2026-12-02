@@ -72,7 +72,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await db.create_user(u.id, u.username, u.first_name, ref)
     if not await ensure_access(update, context):
         return
-    await update.message.reply_text(decor("💎 RYZZCUAN BOT") + "\nHalo! Siap cuan dari tugas? Pilih menu di bawah yaa ✨", reply_markup=keyboard())
+    await update.message.reply_text(decor("💎 RYZZCUAN BOT") + "\nHalo! Selamat datang di RyzzCuan Bot. Gunakan tombol menu kapan saja.", reply_markup=keyboard())
 
 async def check_join_cb(update, context):
     q = update.callback_query
@@ -114,7 +114,7 @@ async def menu_router(update, context):
         txs = await db.get_user_transactions(uid, 10)
         history = "\n".join(f"• {x['jenis']} {rupiah(x['jumlah'])} — {x['status']}" for x in txs) or "Belum ada transaksi."
         await update.message.reply_text(f"{decor('💰 DOMPET')}\nSaldo: {rupiah(saldo)}\nTotal earning: {rupiah(u.get('total_earning',0))}\nKode/voucher tersimpan: {len(vouchers)}\n\nRiwayat:\n{history}\n\nMin tarik 10rb - Max 100rb per transaksi.",
-            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("💸 TARIK SALDO", callback_data="withdraw:start")]]))
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("💸 TARIK SALDO", callback_data="wd:start")]]))
     elif text == "💳 DEPOSIT":
         await deposit_menu(update, context)
     elif text == "🎟️ KODE PENUKARAN":
@@ -141,7 +141,7 @@ async def menu_router(update, context):
     elif text == "🏆 LEADERBOARD":
         await update.message.reply_text("Leaderboard mingguan akan ditampilkan setelah data earning tersedia.")
     else:
-        await update.message.reply_text("Pilih menu yang tersedia ya.", reply_markup=keyboard())
+        return
 
 async def take_task(update, context):
     q = update.callback_query; await q.answer()
@@ -157,6 +157,8 @@ async def take_task(update, context):
     return
 
 async def callback_access(q, context):
+    if q.message and q.message.chat.type != "private":
+        return False
     ok, _ = await cek_join(context, q.from_user.id)
     if not ok:
         await db.update_join_status(q.from_user.id, False)
