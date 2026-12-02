@@ -6,6 +6,7 @@ from telegram import (Update, ReplyKeyboardMarkup, KeyboardButton, InlineKeyboar
 from telegram.ext import (Application, CommandHandler, MessageHandler, CallbackQueryHandler,
                           ConversationHandler, ContextTypes, filters)
 from telegram.error import TelegramError
+from telegram.ext import ApplicationHandlerStop
 import config, database as db
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -573,6 +574,13 @@ async def daily_join_check(context):
                 await context.bot.send_message(u["id"],"⚠️ Kamu keluar dari grup/channel, akun dikunci sampai join lagi.",reply_markup=join_markup())
     except Exception: log.exception("daily join check")
 
+async def private_callback_guard(update, context):
+    q = update.callback_query
+    if q and q.message and q.message.chat.type != "private":
+        await q.answer("Silakan gunakan tombol bot melalui chat pribadi.", show_alert=True)
+        raise ApplicationHandlerStop
+
+
 async def error_handler(update,context):
     log.exception("Unhandled bot error",exc_info=context.error)
 
@@ -581,6 +589,7 @@ def main():
     app.add_handler(CommandHandler("start",start, filters=filters.ChatType.PRIVATE))
     app.add_handler(CommandHandler("admin",admin_cmd, filters=filters.ChatType.PRIVATE))
     app.add_handler(CommandHandler("buatkode",buatkode_cmd, filters=filters.ChatType.PRIVATE))
+    app.add_handler(CallbackQueryHandler(private_callback_guard), group=-1)
     app.add_handler(CallbackQueryHandler(check_join_cb,pattern="^check_join$"))
     app.add_handler(CallbackQueryHandler(take_task,pattern="^take:"))
     app.add_handler(CallbackQueryHandler(platform_cb,pattern="^plat:"))
