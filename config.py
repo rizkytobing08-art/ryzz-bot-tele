@@ -71,5 +71,5 @@ TASK_DEFAULT_REWARD = int(os.getenv("TASK_DEFAULT_REWARD", "100"))
 TASK_DEFAULT_QUOTA = int(os.getenv("TASK_DEFAULT_QUOTA", "4"))
 
 # Lainnya
-CONTACT_ADMIN = os.getenv("CONTACT_ADMIN", "@admin")
+CONTACT_ADMIN = os.getenv("CONTACT_ADMIN", "@ryzzoffc")
 TIMEZONE = os.getenv("TIMEZONE", "Asia/Jakarta")
