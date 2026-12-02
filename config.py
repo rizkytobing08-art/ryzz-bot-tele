@@ -54,7 +54,7 @@ MIN_DEPOSIT = int(os.getenv("MIN_DEPOSIT", "1000"))
 MAX_DEPOSIT = int(os.getenv("MAX_DEPOSIT", "100000"))
 
 # Referral
-KOMISI_REFERRAL = max(800, int(os.getenv("KOMISI_REFERRAL", "800")) )
+KOMISI_REFERRAL = 800
 
 # Default tugas baru (bisa diubah lewat Railway Variables)
 TASK_DEFAULT_REWARD = int(os.getenv("TASK_DEFAULT_REWARD", "100"))
