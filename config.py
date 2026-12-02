@@ -51,6 +51,10 @@ MAX_DEPOSIT = int(os.getenv("MAX_DEPOSIT", "100000"))
 # Referral
 KOMISI_REFERRAL = int(os.getenv("KOMISI_REFERRAL", "600"))
 
+# Default tugas baru (bisa diubah lewat Railway Variables)
+TASK_DEFAULT_REWARD = int(os.getenv("TASK_DEFAULT_REWARD", "100"))
+TASK_DEFAULT_QUOTA = int(os.getenv("TASK_DEFAULT_QUOTA", "4"))
+
 # Lainnya
 CONTACT_ADMIN = os.getenv("CONTACT_ADMIN", "@admin")
 TIMEZONE = os.getenv("TIMEZONE", "Asia/Jakarta")
