@@ -1,4 +1,4 @@
-import logging, re, os
+import logging, re, os, random
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from telegram import (Update, ReplyKeyboardMarkup, KeyboardButton, InlineKeyboardMarkup,
@@ -91,16 +91,28 @@ async def menu_router(update, context):
     text = update.message.text
     uid = update.effective_user.id
     if text == "⚡ AMBIL TUGAS":
+        history = await db.get_fixed_task_history(uid)
+        blocked = {x["task_key"] for x in history if x["status"] in ("pending", "approved")}
+        available_fixed = [x for x in FIXED_TASKS if x["key"] not in blocked]
+        if available_fixed:
+            fixed = random.choice(available_fixed)
+            await update.message.reply_text(
+                build_fixed_task_guide(fixed),
+                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⚡ KERJAKAN TUGAS INI", callback_data=f"fixedtake:{fixed['key']}")]])
+            )
         tasks = await db.get_active_tasks()
-        if not tasks:
-            await update.message.reply_text("Belum ada tugas aktif. Coba lagi nanti ya ✨", reply_markup=keyboard()); return
+        shown = 0
         for t in tasks[:15]:
-            if int(t["owner_id"]) == uid: continue
-            msg = (decor("📌 TUGAS TERSEDIA") + f"\n**{t['title']}**\nPlatform: {t['platform']}\n"
-                   f"Harga: {rupiah(t['harga'])}\nKuota: {t['sisa_kuota']}\nCara: {t['cara']}\n"
-                   f"Bukti: {t['bukti_perlu']}\nLink: {t['link']}")
+            if int(t["owner_id"]) == uid:
+                continue
+            msg = (decor("📌 TUGAS TERSEDIA") + f"\\n**{t['title']}**\\nPlatform: {t['platform']}\\n"
+                   f"Harga: {rupiah(t['harga'])}\\nKuota: {t['sisa_kuota']}\\nCara: {t['cara']}\\n"
+                   f"Bukti: {t['bukti_perlu']}\\nLink: {t['link']}")
             await update.message.reply_text(msg, parse_mode="Markdown",
                 reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⚡ AMBIL", callback_data=f"take:{t['id']}")]]))
+            shown += 1
+        if not available_fixed and shown == 0:
+            await update.message.reply_text("Kamu sudah mengirim semua tugas tetap yang tersedia dan belum ada tugas lain. Terima kasih! ✨", reply_markup=keyboard())
     elif text == "💎 BUAT TUGAS":
         context.user_data.clear()
         await update.message.reply_text(decor("📝 BUAT TUGAS BARU") + "\n🌐 Pilih platform dan jenis aktivitas. Setelah itu cukup kirim link; bayaran dan kuota diatur otomatis.",
@@ -167,15 +179,43 @@ async def callback_access(q, context):
     return True
 
 async def proof_handler(update, context):
+    fixed_key = context.user_data.get("fixed_task_key")
     tid = context.user_data.get("submission_task")
-    if not tid: return
-    if not await ensure_access(update, context): return
+    if not fixed_key and not tid:
+        return
+    if not await ensure_access(update, context):
+        return
     if not update.message.photo:
         await update.message.reply_text("Bukti wajib berupa foto/screenshot ya.")
         return
     photo = update.message.photo[-1].file_id
     caption = update.message.caption or ""
     try:
+        if fixed_key:
+            task = next((x for x in FIXED_TASKS if x["key"] == fixed_key), None)
+            if not task:
+                context.user_data.pop("fixed_task_key", None)
+                await update.message.reply_text("Tugas tidak ditemukan. Silakan ambil tugas lagi.")
+                return
+            reward = random.randint(400, 600)
+            result = await db.submit_fixed_task(fixed_key, update.effective_user.id, reward, photo, caption)
+            kb = InlineKeyboardMarkup([[
+                InlineKeyboardButton("✅ SETUJUI", callback_data=f"fixedreview:approve:{result}"),
+                InlineKeyboardButton("❌ TOLAK", callback_data=f"fixedreview:reject:{result}")
+            ]])
+            await context.bot.send_photo(
+                config.FIXED_TASK_ADMIN_ID, photo,
+                caption=(f"📥 BUKTI TUGAS TETAP BARU\\nTugas: {task['title']}\\n"
+                         f"Pengguna: @{update.effective_user.username or '-'}\\n"
+                         f"ID Telegram: {update.effective_user.id}\\n"
+                         f"Reward jika disetujui: {rupiah(reward)}\\n"
+                         f"Keterangan: {caption or '-'}"),
+                reply_markup=kb
+            )
+            context.user_data.pop("fixed_task_key", None)
+            await update.message.reply_text("✅ Bukti berhasil dikirim ke admin. Tunggu keputusan Setujui/Tolak ya.")
+            return
+
         result = await db.create_submission(tid, update.effective_user.id, photo, caption)
         context.user_data.pop("submission_task", None)
         await update.message.reply_text("✅ Bukti tugas diterima dan dikirim untuk diperiksa.")
@@ -183,7 +223,7 @@ async def proof_handler(update, context):
         owner = int(task["owner_id"])
         kb = InlineKeyboardMarkup([[InlineKeyboardButton("✅ APPROVE", callback_data=f"review:approve:{result}"),
                                     InlineKeyboardButton("❌ REJECT", callback_data=f"review:reject:{result}")]])
-        await context.bot.send_photo(owner, photo, caption=f"📥 SUBMISSION BARU\nTugas: {task['title']}\nWorker: @{update.effective_user.username or '-'} ({update.effective_user.id})\nBukti: {caption}", reply_markup=kb)
+        await context.bot.send_photo(owner, photo, caption=f"📥 SUBMISSION BARU\\nTugas: {task['title']}\\nWorker: @{update.effective_user.username or '-'} ({update.effective_user.id})\\nBukti: {caption}", reply_markup=kb)
     except Exception as e:
         log.exception("submission failed")
         await update.message.reply_text(f"Gagal mengirim bukti: {str(e)[:180]}")
@@ -712,6 +752,8 @@ def main():
     app.add_handler(CallbackQueryHandler(private_callback_guard), group=-1)
     app.add_handler(CallbackQueryHandler(check_join_cb,pattern="^check_join$"))
     app.add_handler(CallbackQueryHandler(take_task,pattern="^take:"))
+    app.add_handler(CallbackQueryHandler(fixed_task_take_cb,pattern="^fixedtake:"))
+    app.add_handler(CallbackQueryHandler(fixed_task_review_cb,pattern="^fixedreview:"))
     app.add_handler(CallbackQueryHandler(platform_cb,pattern="^plat:"))
     app.add_handler(CallbackQueryHandler(type_cb,pattern="^type:"))
     app.add_handler(CallbackQueryHandler(task_confirm_cb,pattern="^task:"))
