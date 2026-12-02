@@ -27,6 +27,19 @@ def keyboard():
 def rupiah(n): return "Rp " + f"{int(n):,}".replace(",", ".")
 def decor(title): return f"✦ ┌「{title}」┐ ✦"
 
+def penarikan_dibuka():
+    """Jam layanan penarikan: 16.00 sampai sebelum 23.00 WIB."""
+    sekarang = datetime.now(ZoneInfo("Asia/Jakarta")).time()
+    return dt_time(16, 0) <= sekarang < dt_time(23, 0)
+
+
+def pesan_jam_penarikan():
+    return (
+        f"{decor('⏰ JAM PENARIKAN')}\\n\\n"
+        "✦ Penarikan saldo hanya tersedia pukul 16.00–23.00 WIB.\\n"
+        "✦ Silakan kembali saat jam penarikan dibuka."
+    )
+
 def notif_transaksi(judul, txid, nama, jumlah, metode, status, catatan=""):
     waktu = datetime.now(ZoneInfo(config.TIMEZONE)).strftime("%d/%m/%Y %H:%M:%S")
     rows = [
@@ -1085,6 +1098,11 @@ async def deposit_photo_handler(update, context):
 
 
 async def withdraw_start(update, context):
+    if not penarikan_dibuka():
+        for key in ("wd_state", "wd_amount", "wd_number", "wd_method"):
+            context.user_data.pop(key, None)
+        await update.effective_message.reply_text(pesan_jam_penarikan())
+        return
     saldo = await db.get_saldo(update.effective_user.id)
     context.user_data["wd_state"] = "amount"
     amounts = [15000, 20000, 25000, 50000, 100000, 150000]
@@ -1114,6 +1132,11 @@ async def wd_cb(update, context):
     if value == "start":
         await withdraw_start(update, context)
         return
+    if not penarikan_dibuka():
+        for key in ("wd_state", "wd_amount", "wd_number", "wd_method"):
+            context.user_data.pop(key, None)
+        await q.message.reply_text(pesan_jam_penarikan())
+        return
     saldo = await db.get_saldo(q.from_user.id)
     if value == "other":
         context.user_data["wd_state"] = "amount_text"
@@ -1124,6 +1147,11 @@ async def wd_cb(update, context):
 
 
 async def wd_amount(message, context, uid, amount):
+    if not penarikan_dibuka():
+        for key in ("wd_state", "wd_amount", "wd_number", "wd_method"):
+            context.user_data.pop(key, None)
+        await message.reply_text(pesan_jam_penarikan())
+        return
     saldo = await db.get_saldo(uid)
     if amount < config.MIN_WITHDRAW:
         await message.reply_text(f"Minimal penarikan {rupiah(config.MIN_WITHDRAW)}. Saldo kamu {rupiah(saldo)}.")
@@ -1150,6 +1178,11 @@ async def wd_method_cb(update, context):
     await q.answer()
     if not await callback_access(q, context):
         return
+    if not penarikan_dibuka():
+        for key in ("wd_state", "wd_amount", "wd_number", "wd_method"):
+            context.user_data.pop(key, None)
+        await q.message.reply_text(pesan_jam_penarikan())
+        return
     method = q.data.split(":", 1)[1]
     if method not in ("DANA", "GoPay", "OVO", "SeaBank") or not context.user_data.get("wd_amount"):
         await q.message.reply_text("Sesi penarikan berakhir. Silakan ulangi dari Dompet.")
@@ -1163,6 +1196,11 @@ async def wd_method_cb(update, context):
 async def wd_text_handler(update, context):
     # Input teks hanya dipakai untuk nomor tujuan setelah nominal dipilih dari tombol.
     if context.user_data.get("wd_state") != "number":
+        return
+    if not penarikan_dibuka():
+        for key in ("wd_state", "wd_amount", "wd_number", "wd_method"):
+            context.user_data.pop(key, None)
+        await update.message.reply_text(pesan_jam_penarikan())
         return
     value = (update.message.text or "").strip()
     method = context.user_data.get("wd_method")
@@ -1185,6 +1223,11 @@ async def wd_confirm_cb(update, context):
         for key in ("wd_state", "wd_amount", "wd_number", "wd_method"):
             context.user_data.pop(key, None)
         await q.message.reply_text("Penarikan dibatalkan.")
+        return
+    if not penarikan_dibuka():
+        for key in ("wd_state", "wd_amount", "wd_number", "wd_method"):
+            context.user_data.pop(key, None)
+        await q.message.reply_text(pesan_jam_penarikan())
         return
     amount = context.user_data.get("wd_amount")
     number = context.user_data.get("wd_number")
