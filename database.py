@@ -230,3 +230,58 @@ async def review_fixed_task_submission(submission_id, status, reviewer_id, reaso
             "p_reviewer_id": int(reviewer_id), "p_reason": reason
         }).execute().data
     return await _run(call)
+
+
+# Deposit QRIS kedaluwarsa dan penghapusan riwayat yang belum dibayar
+async def set_qris_message_id(tx_id, message_id):
+    return await _run(lambda: _db.table("transactions").update({
+        "qris_message_id": int(message_id)
+    }).eq("id", str(tx_id)).execute().data)
+
+
+async def get_expired_unpaid_deposits(cutoff_iso):
+    def call():
+        return (_db.table("transactions").select("*")
+                .eq("jenis", "deposit").eq("status", "menunggu_bukti")
+                .lt("created_at", cutoff_iso).execute().data or [])
+    return await _run(call)
+
+
+async def delete_transaction(tx_id):
+    return await _run(lambda: _db.table("transactions").delete().eq("id", str(tx_id)).execute().data)
+
+
+async def get_user_deposit_history(user_id, limit=20):
+    def call():
+        return (_db.table("transactions").select("id,jumlah,status,created_at,keterangan")
+                .eq("user_id", int(user_id)).eq("jenis", "deposit")
+                .order("created_at", desc=True).limit(limit).execute().data or [])
+    return await _run(call)
+
+
+async def get_user_submission_history(user_id, limit=30):
+    def call():
+        return (_db.table("submissions").select("id,task_id,status,created_at")
+                .eq("user_id", int(user_id)).order("created_at", desc=True)
+                .limit(limit).execute().data or [])
+    return await _run(call)
+
+
+async def get_daily_referral_leaderboard(day_start_iso, day_end_iso, limit=10):
+    def call():
+        rows_ = (_db.table("referrals").select("referrer_id,referred_id")
+                 .gte("created_at", day_start_iso).lt("created_at", day_end_iso)
+                 .execute().data or [])
+        counts = {}
+        for row in rows_:
+            uid = int(row["referrer_id"])
+            counts[uid] = counts.get(uid, 0) + 1
+        ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0]))[:limit]
+        return [{"user_id": uid, "count": count} for uid, count in ranked]
+    return await _run(call)
+
+
+async def award_daily_referral_leaderboard(day_iso):
+    return await _run(lambda: _db.rpc("award_daily_referral_leaderboard", {
+        "p_day": day_iso
+    }).execute().data)
