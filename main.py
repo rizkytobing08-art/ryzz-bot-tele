@@ -30,16 +30,16 @@ def decor(title): return f"✦ ┌「{title}」┐ ✦"
 def notif_transaksi(judul, txid, nama, jumlah, metode, status, catatan=""):
     waktu = datetime.now(ZoneInfo(config.TIMEZONE)).strftime("%d/%m/%Y %H:%M:%S")
     return (
-        f"💸 {judul} 💸\\n"
-        "━━━━━━━━━━━━━━━━━━━━\\n"
-        f"📌 ID Transaksi : {txid}\\n"
-        f"👤 Nama Pengguna : {nama}\\n"
-        f"💵 Jumlah        : {rupiah(jumlah)}\\n"
-        f"🏦 Metode        : {metode}\\n"
-        f"🕒 Waktu         : {waktu} WIB\\n"
-        "━━━━━━━━━━━━━━━━━━━━\\n"
-        f"✨ Status        : {status}\\n"
-        f"{catatan}\\n"
+        f"💸 {judul} 💸\n"
+        "━━━━━━━━━━━━━━━━━━━━\n"
+        f"📌 ID Transaksi : {txid}\n"
+        f"👤 Nama Pengguna : {nama}\n"
+        f"💵 Jumlah        : {rupiah(jumlah)}\n"
+        f"🏦 Metode        : {metode}\n"
+        f"🕒 Waktu         : {waktu} WIB\n"
+        "━━━━━━━━━━━━━━━━━━━━\n"
+        f"✨ Status        : {status}\n"
+        f"{catatan}\n"
         "━━━━━━━━━━━━━━━━━━━━"
     )
 def locked():
