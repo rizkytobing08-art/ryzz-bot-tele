@@ -450,3 +450,13 @@ $$;
 revoke all on function public.create_referral_for_new_user() from public, anon, authenticated;
 revoke all on function public.award_daily_referral_leaderboard(date) from public, anon, authenticated;
 grant execute on function public.award_daily_referral_leaderboard(date) to service_role;
+
+-- Pengaturan aktif/nonaktif tugas tetap yang dapat diubah admin dari Telegram.
+create table if not exists public.bot_settings (
+    key text primary key,
+    value text not null
+);
+
+insert into public.bot_settings(key, value)
+values ('fixed_tasks_enabled', 'true')
+on conflict (key) do nothing;
