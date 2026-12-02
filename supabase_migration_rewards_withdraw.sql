@@ -146,3 +146,139 @@ revoke all on function public.claim_reward_code(bigint, text) from public, anon,
 revoke all on function public.create_withdraw_v2(bigint, bigint, text, text) from public, anon, authenticated;
 grant execute on function public.claim_reward_code(bigint, text) to service_role;
 grant execute on function public.create_withdraw_v2(bigint, bigint, text, text) to service_role;
+
+
+-- Tugas tetap dengan reward acak Rp400-Rp600 dan verifikasi admin.
+create table if not exists public.fixed_task_submissions (
+    id uuid primary key default gen_random_uuid(),
+    task_key text not null,
+    user_id bigint not null references public.users(id),
+    reward bigint not null check (reward between 400 and 600),
+    photo_file_id text not null,
+    proof_text text,
+    status text not null default 'pending'
+        check (status in ('pending', 'approved', 'rejected')),
+    reviewed_by bigint,
+    reviewed_at timestamptz,
+    rejection_reason text,
+    created_at timestamptz not null default now(),
+    unique (task_key, user_id)
+);
+
+create index if not exists idx_fixed_task_submissions_user
+    on public.fixed_task_submissions(user_id, status);
+
+create or replace function public.submit_fixed_task(
+    p_task_key text,
+    p_user_id bigint,
+    p_reward bigint,
+    p_photo text,
+    p_text text default ''
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_id uuid;
+    v_status text;
+begin
+    if p_task_key not in (
+        'tiktok_follow', 'instagram_follow', 'telegram_group',
+        'telegram_testimony', 'telegram_infocuan'
+    ) then
+        raise exception 'Tugas tetap tidak dikenal';
+    end if;
+    if p_reward < 400 or p_reward > 600 then
+        raise exception 'Reward tugas tidak valid';
+    end if;
+    if coalesce(trim(p_photo), '') = '' then
+        raise exception 'Screenshot bukti wajib dikirim';
+    end if;
+
+    select status into v_status
+    from fixed_task_submissions
+    where task_key = p_task_key and user_id = p_user_id
+    for update;
+
+    if found and v_status <> 'rejected' then
+        raise exception 'Kamu sudah mengirim bukti untuk tugas ini';
+    end if;
+
+    if found then
+        update fixed_task_submissions
+        set reward = p_reward, photo_file_id = p_photo, proof_text = p_text,
+            status = 'pending', reviewed_by = null, reviewed_at = null,
+            rejection_reason = null, created_at = now()
+        where task_key = p_task_key and user_id = p_user_id
+        returning id into v_id;
+    else
+        insert into fixed_task_submissions(task_key, user_id, reward, photo_file_id, proof_text)
+        values (p_task_key, p_user_id, p_reward, p_photo, p_text)
+        returning id into v_id;
+    end if;
+    return v_id;
+end;
+$$;
+
+create or replace function public.review_fixed_task_submission(
+    p_submission_id uuid,
+    p_status text,
+    p_reviewer_id bigint,
+    p_reason text default null
+)
+returns bigint
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_sub fixed_task_submissions%rowtype;
+begin
+    if p_status not in ('approved', 'rejected') then
+        raise exception 'Status verifikasi tidak valid';
+    end if;
+
+    select * into v_sub
+    from fixed_task_submissions
+    where id = p_submission_id
+    for update;
+
+    if not found then
+        raise exception 'Bukti tugas tidak ditemukan';
+    end if;
+    if v_sub.status <> 'pending' then
+        raise exception 'Bukti ini sudah diproses';
+    end if;
+
+    if p_status = 'approved' then
+        update users
+        set saldo = coalesce(saldo, 0) + v_sub.reward,
+            total_earning = coalesce(total_earning, 0) + v_sub.reward
+        where id = v_sub.user_id;
+        if not found then
+            raise exception 'Akun pengguna tidak ditemukan';
+        end if;
+        insert into transactions(user_id, jenis, jumlah, keterangan, status)
+        values (
+            v_sub.user_id, 'fixed_task_reward', v_sub.reward,
+            'Reward tugas tetap ' || v_sub.task_key, 'approved'
+        );
+    end if;
+
+    update fixed_task_submissions
+    set status = p_status,
+        reviewed_by = p_reviewer_id,
+        reviewed_at = now(),
+        rejection_reason = case when p_status = 'rejected' then coalesce(p_reason, 'Bukti belum sesuai') else null end
+    where id = p_submission_id;
+
+    return case when p_status = 'approved' then v_sub.reward else 0 end;
+end;
+$$;
+
+revoke all on function public.submit_fixed_task(text, bigint, bigint, text, text) from public, anon, authenticated;
+revoke all on function public.review_fixed_task_submission(uuid, text, bigint, text) from public, anon, authenticated;
+grant execute on function public.submit_fixed_task(text, bigint, bigint, text, text) to service_role;
+grant execute on function public.review_fixed_task_submission(uuid, text, bigint, text) to service_role;
