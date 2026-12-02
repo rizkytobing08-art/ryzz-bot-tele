@@ -24,9 +24,11 @@ ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))
 OWNER_ID = int(os.getenv("OWNER_ID", str(ADMIN_ID or 0)))
 FIXED_TASK_ADMIN_ID = int(os.getenv("FIXED_TASK_ADMIN_ID", "9197034086"))
 
-# Grup dan channel wajib
+# Tujuan join wajib: 1 grup dan 2 channel.
+# CHANNEL_ID mempertahankan channel lama yang diatur di Railway.
 GROUP_ID = os.getenv("GROUP_ID", "").strip()
-CHANNEL_ID = os.getenv("CHANNEL_ID", "@inpocuanryzz").strip()
+CHANNEL_ID = os.getenv("CHANNEL_ID", "@testimonyryzz").strip()
+CHANNEL2_ID = os.getenv("CHANNEL2_ID", "@inpocuanryzz").strip()
 
 GROUP_LINK = os.getenv(
     "GROUP_LINK",
@@ -35,6 +37,10 @@ GROUP_LINK = os.getenv(
 
 CHANNEL_LINK = os.getenv(
     "CHANNEL_LINK",
+    "https://t.me/testimonyryzz"
+)
+CHANNEL2_LINK = os.getenv(
+    "CHANNEL2_LINK",
     "https://t.me/inpocuanryzz"
 )
 
