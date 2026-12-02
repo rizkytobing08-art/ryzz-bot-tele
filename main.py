@@ -291,7 +291,14 @@ async def take_task(update, context):
     if int(t["owner_id"]) == q.from_user.id:
         await q.message.reply_text("Kamu nggak bisa ambil tugas buatan sendiri."); return
     context.user_data["submission_task"] = tid
-    await q.message.reply_text("Kirim screenshot/foto bukti dan sertakan username atau keterangan di caption. Bukti akan diteruskan ke admin tugas.")
+    context.user_data["task_proof_state"] = False
+    await q.message.reply_text(
+        "✦ Tugas berhasil diambil. Selesaikan sesuai instruksi, lalu pilih tombol di bawah.",
+        reply_markup=InlineKeyboardMarkup([[
+            InlineKeyboardButton("✅ SAYA TELAH MENYELESAIKAN TUGAS", callback_data="worktask:done"),
+            InlineKeyboardButton("✖ BATALKAN TUGAS", callback_data="worktask:cancel")
+        ]])
+    )
     return
 
 async def callback_access(q, context):
@@ -305,10 +312,41 @@ async def callback_access(q, context):
     await db.update_join_status(q.from_user.id, True)
     return True
 
+async def worktask_cb(update, context):
+    q = update.callback_query
+    await q.answer()
+    if not await callback_access(q, context):
+        return
+    fixed_key = context.user_data.get("fixed_task_key")
+    tid = context.user_data.get("submission_task")
+    if not fixed_key and not tid:
+        await q.message.reply_text("Tidak ada tugas aktif. Silakan ambil tugas terlebih dahulu.")
+        return
+    action = q.data.split(":", 1)[1]
+    if action == "cancel":
+        context.user_data.pop("fixed_task_key", None)
+        context.user_data.pop("submission_task", None)
+        context.user_data.pop("task_proof_state", None)
+        await q.message.reply_text("✦ Tugas dibatalkan. Kamu bisa mengambil tugas lain kapan saja.")
+        try:
+            await q.edit_message_reply_markup(None)
+        except TelegramError:
+            pass
+        return
+    context.user_data["task_proof_state"] = True
+    await q.message.reply_text(
+        "✦ Bagus! Sekarang kirim foto/screenshot bukti tugas di chat ini. "
+        "Bukti akan diteruskan ke admin untuk diperiksa. Sertakan keterangan pada caption jika diperlukan."
+    )
+
+
 async def proof_handler(update, context):
     fixed_key = context.user_data.get("fixed_task_key")
     tid = context.user_data.get("submission_task")
     if not fixed_key and not tid:
+        return
+    if not context.user_data.get("task_proof_state"):
+        await update.message.reply_text("✦ Tekan tombol SAYA TELAH MENYELESAIKAN TUGAS terlebih dahulu sebelum mengirim bukti.")
         return
     if not await ensure_access(update, context):
         return
@@ -340,12 +378,14 @@ async def proof_handler(update, context):
                 reply_markup=kb
             )
             context.user_data.pop("fixed_task_key", None)
-            await update.message.reply_text("✅ Bukti berhasil dikirim ke admin. Tunggu keputusan Setujui/Tolak ya.")
+            context.user_data.pop("task_proof_state", None)
+            await update.message.reply_text("✦ Bukti tugas berhasil diteruskan ke admin. Status saat ini menunggu pemeriksaan dan keputusan admin.")
             return
 
         result = await db.create_submission(tid, update.effective_user.id, photo, caption)
         context.user_data.pop("submission_task", None)
-        await update.message.reply_text("✅ Bukti tugas diterima dan dikirim untuk diperiksa.")
+        context.user_data.pop("task_proof_state", None)
+        await update.message.reply_text("✦ Bukti tugas berhasil diteruskan ke admin. Status saat ini menunggu pemeriksaan dan keputusan admin.")
         task = await db.get_task(tid)
         owner = int(task["owner_id"])
         kb = InlineKeyboardMarkup([[InlineKeyboardButton("✅ APPROVE", callback_data=f"review:approve:{result}"),
@@ -425,7 +465,14 @@ async def fixed_task_take_cb(update, context):
         await q.message.reply_text("Kamu sudah mengirim bukti untuk tugas ini.")
         return
     context.user_data["fixed_task_key"] = key
-    await q.message.reply_text("Silakan kirim screenshot/foto bukti tugas ini. Bot akan meneruskannya ke admin untuk diperiksa.")
+    context.user_data["task_proof_state"] = False
+    await q.message.reply_text(
+        "✦ Tugas berhasil diambil. Setelah selesai, pilih tombol di bawah.",
+        reply_markup=InlineKeyboardMarkup([[
+            InlineKeyboardButton("✅ SAYA TELAH MENYELESAIKAN TUGAS", callback_data="worktask:done"),
+            InlineKeyboardButton("✖ BATALKAN TUGAS", callback_data="worktask:cancel")
+        ]])
+    )
 
 
 async def fixed_task_review_cb(update, context):
@@ -1177,6 +1224,7 @@ def main():
     app.add_handler(CallbackQueryHandler(check_join_cb,pattern="^check_join$"))
     app.add_handler(CallbackQueryHandler(take_task,pattern="^take:"))
     app.add_handler(CallbackQueryHandler(fixed_task_take_cb,pattern="^fixedtake:"))
+    app.add_handler(CallbackQueryHandler(worktask_cb,pattern="^worktask:(done|cancel)$"))
     app.add_handler(CallbackQueryHandler(fixed_task_review_cb,pattern="^fixedreview:"))
     app.add_handler(CallbackQueryHandler(platform_cb,pattern="^plat:"))
     app.add_handler(CallbackQueryHandler(type_cb,pattern="^type:"))
