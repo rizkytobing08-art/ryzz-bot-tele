@@ -14,7 +14,7 @@ log = logging.getLogger("ryzzcuan")
 
 MENU = [
     ["⚡ AMBIL TUGAS", "💎 BUAT TUGAS"],
-    ["🎁 REDEEM", "💰 DOMPET"],
+    ["🎟️ KODE PENUKARAN", "💰 DOMPET"],
     ["💳 DEPOSIT", "🌟 REFERRAL"],
     ["🧾 RIWAYAT", "🗂️ TUGAS SAYA"],
     ["ℹ️ TENTANG", "🏆 LEADERBOARD"],
@@ -113,12 +113,13 @@ async def menu_router(update, context):
         vouchers = await db.get_user_vouchers(uid)
         txs = await db.get_user_transactions(uid, 10)
         history = "\n".join(f"• {x['jenis']} {rupiah(x['jumlah'])} — {x['status']}" for x in txs) or "Belum ada transaksi."
-        await update.message.reply_text(f"{decor('💰 DOMPET')}\nSaldo: {rupiah(saldo)}\nTotal earning: {rupiah(u.get('total_earning',0))}\nVoucher aktif: {len(vouchers)}\n\nRiwayat:\n{history}\n\nMin tarik 10rb - Max 100rb per transaksi.",
+        await update.message.reply_text(f"{decor('💰 DOMPET')}\nSaldo: {rupiah(saldo)}\nTotal earning: {rupiah(u.get('total_earning',0))}\nKode/voucher tersimpan: {len(vouchers)}\n\nRiwayat:\n{history}\n\nMin tarik 10rb - Max 100rb per transaksi.",
             reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("💸 TARIK SALDO", callback_data="withdraw:start")]]))
     elif text == "💳 DEPOSIT":
         await deposit_menu(update, context)
-    elif text == "🎁 REDEEM":
-        await withdraw_start(update, context)
+    elif text == "🎟️ KODE PENUKARAN":
+        context.user_data["redeem_wait"] = True
+        await update.message.reply_text("Kirim kode penukaran mingguan yang kamu punya.")
     elif text == "🧾 RIWAYAT":
         txs = await db.get_user_transactions(uid, 15)
         lines = [f"{'🟡' if x['status'] in ('pending','menunggu_bukti') else '🟢' if x['status']=='approved' else '🔴'} {x['jenis']} {rupiah(x['jumlah'])} — {x['status']}" for x in txs]
