@@ -98,6 +98,7 @@ async def ensure_access(update, context, create=False):
     ok, _ = await cek_join(context, user.id)
     if not ok:
         await db.update_join_status(user.id, False)
+        await db.revoke_referral_commission(user.id)
         await update.effective_message.reply_text(locked(), reply_markup=join_markup())
         return False
     await db.update_join_status(user.id, True)
@@ -157,7 +158,7 @@ async def menu_router(update, context):
             if int(t["owner_id"]) == uid:
                 continue
             msg = (decor("📌 TUGAS TERSEDIA") + f"\n**{t['title']}**\nPlatform: {t['platform']}\n"
-                   f"Harga: {rupiah(t['harga'])}\nKuota: {t['sisa_kuota']}\nCara: {t['cara']}\n"
+                   f"Harga: {rupiah(t['harga'])}\n✦ Slot tersedia: {t['sisa_kuota']}\nCara: {t['cara']}\n"
                    f"Bukti: {t['bukti_perlu']}\nLink: {t['link']}")
             await update.message.reply_text(msg, parse_mode="Markdown",
                 reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⚡ AMBIL", callback_data=f"take:{t['id']}")]]))
@@ -203,7 +204,7 @@ async def menu_router(update, context):
         }
         for sub in subs:
             if sub.get("fixed_task"):
-                title = fixed_titles.get(sub["task_key"], "Tugas tetap")
+                title = fixed_titles.get(sub["task_key"], "Tugas")
             else:
                 task = await db.get_task(sub["task_id"])
                 title = task["title"] if task else "Tugas " + str(sub["task_id"])
@@ -214,8 +215,17 @@ async def menu_router(update, context):
         stats = await db.referral_stats(uid)
         me = await context.bot.get_me()
         link = f"https://t.me/{me.username}?start=ref_{uid}"
-        await update.message.reply_text(f"{decor('🌟 REFERRAL')}\nDapat Rp {config.KOMISI_REFERRAL} per teman yang kamu undang dan sudah aktif.\nLink: {link}\nTotal diundang: {stats['total']}\nValid: {stats['valid']}\nPending: {stats['pending']}\nKomisi: {rupiah(stats['komisi'])}",
-            reply_markup=join_markup())
+        await update.message.reply_text(
+            f"{decor('🌟 REFERRAL')}\n"
+            f"Komisi: {rupiah(config.KOMISI_REFERRAL)} per teman yang berhasil aktif.\n\n"
+            f"✦ Link undangan pribadi\n{link}\n\n"
+            f"✦ Total diundang: {stats['total']}\n"
+            f"✦ Aktif: {stats['valid']}\n"
+            f"✦ Menunggu: {stats['pending']}\n"
+            f"✦ Komisi diterima: {rupiah(stats['komisi'])}\n\n"
+            "Teman yang kamu undang wajib bergabung ke grup dan seluruh channel resmi melalui bot. "
+            "Jika mereka keluar, komisi referral akan dibatalkan."
+        )
     elif text == "🗂️ TUGAS SAYA":
         tasks = await db.get_user_tasks(uid)
         if not tasks: await update.message.reply_text("Kamu belum membuat tugas.")
@@ -273,6 +283,7 @@ async def callback_access(q, context):
     ok, _ = await cek_join(context, q.from_user.id)
     if not ok:
         await db.update_join_status(q.from_user.id, False)
+        await db.revoke_referral_commission(q.from_user.id)
         await q.message.reply_text(locked(), reply_markup=join_markup()); return False
     await db.update_join_status(q.from_user.id, True)
     return True
@@ -304,7 +315,7 @@ async def proof_handler(update, context):
             ]])
             await context.bot.send_photo(
                 config.FIXED_TASK_ADMIN_ID, photo,
-                caption=(f"📥 BUKTI TUGAS TETAP BARU\nTugas: {task['title']}\n"
+                caption=(f"📥 BUKTI TUGAS BARU\nTugas: {task['title']}\n"
                          f"Pengguna: @{update.effective_user.username or '-'}\n"
                          f"ID Telegram: {update.effective_user.id}\n"
                          f"Reward jika disetujui: {rupiah(reward)}\n"
@@ -349,10 +360,10 @@ def build_fixed_task_guide(task):
     action = "Follow/ikuti akun tersebut" if task["platform"] in ("TikTok", "Instagram") else "Bergabung ke grup atau channel tersebut"
     evidence = "Tampilkan profil dengan status Following/Diikuti." if task["platform"] in ("TikTok", "Instagram") else "Tampilkan nama grup/channel dan status bahwa akunmu sudah bergabung."
     return (
-        f"{decor('♾️ TUGAS TETAP RYZZCUAN')}\n"
+        f"{decor('TUGAS TERSEDIA')}\n"
         f"📌 **{task['title']}**\n"
-        "💰 Reward: **Rp400–Rp600** (acak setelah bukti dikirim)\n"
-        "📦 Slot: **♾️ UNLIMITED**\n\n"
+        "💰 Reward: **Rp400–Rp600**\n"
+        "✦ Slot: **UNLIMITED**\n\n"
         f"{random.choice(variants)}\n\n"
         f"1️⃣ Buka link berikut: {task['link']}\n"
         f"2️⃣ {action}.\n"
@@ -362,7 +373,7 @@ def build_fixed_task_guide(task):
         "• Gunakan akun asli milik sendiri.\n"
         "• Kirim screenshot asli, jelas, dan tidak diedit.\n"
         "• Jangan gunakan bukti milik orang lain atau screenshot yang sama berulang kali.\n"
-        "• Satu akun Telegram hanya mendapat reward satu kali untuk setiap tugas tetap.\n"
+        "• Satu akun Telegram hanya mendapat reward satu kali untuk tugas ini.\n"
         "• Bukti akan diperiksa admin; reward masuk setelah disetujui.\n"
         "• Jangan keluar dari grup/channel atau unfollow setelah bukti dikirim.\n\n"
         "🔗 Link tugas: " + task["link"] + "\n\n"
@@ -376,7 +387,7 @@ async def fixed_task_take_cb(update, context):
     if not await callback_access(q, context):
         return
     if not await db.get_fixed_tasks_enabled():
-        await q.message.reply_text("Tugas tetap sedang dinonaktifkan admin.")
+        await q.message.reply_text("Tugas ini sedang tidak tersedia. Silakan coba lagi nanti.")
         return
     key = q.data.split(":", 1)[1]
     task = next((x for x in FIXED_TASKS if x["key"] == key), None)
@@ -411,10 +422,10 @@ async def fixed_task_review_cb(update, context):
         uid = int(sub["user_id"])
         if status == "approved":
             amount = int(reward or sub["reward"])
-            await context.bot.send_message(uid, f"✅ Bukti tugas tetap disetujui! Saldo bertambah {rupiah(amount)}.")
+            await context.bot.send_message(uid, f"✅ Bukti tugas disetujui! Saldo bertambah {rupiah(amount)}.")
             await q.message.reply_text(f"Reward {rupiah(amount)} berhasil ditambahkan ke saldo pengguna.")
         else:
-            await context.bot.send_message(uid, "❌ Bukti tugas tetap ditolak. Silakan periksa instruksi dan kirim ulang bukti yang benar.")
+            await context.bot.send_message(uid, "❌ Bukti tugas ditolak. Periksa instruksi lalu kirim ulang bukti yang benar.")
             await q.message.reply_text("Bukti ditolak. Pengguna dapat mengirim ulang tugas ini.")
         await q.edit_message_reply_markup(None)
     except Exception as e:
@@ -556,23 +567,43 @@ async def type_cb(update, context):
         return
     draft["jenis_tugas"] = q.data.split(":", 1)[1]
     context.user_data["task_state"] = "link"
-    await q.message.reply_text("Sekarang kirim link atau username tujuan sesuai pesanan promosi kamu. Tidak perlu mengikuti contoh format tertentu. Judul, bayaran, kuota, deskripsi, langkah, bukti, dan peraturan akan dibuat otomatis.")
+    await q.message.reply_text("Kirim link atau username tujuan promosi. Setelah itu, masukkan jumlah slot yang kamu butuhkan.")
 
 
 async def task_text_handler(update, context):
-    if context.user_data.get("task_state") != "link":
+    state = context.user_data.get("task_state")
+    if state not in ("link", "slots"):
         return
     draft = context.user_data.get("taskdraft")
     if not draft:
         context.user_data.pop("task_state", None)
         return
-    link = (update.message.text or "").strip()
-    if not link or len(link) > 500:
-        await update.message.reply_text("Kirim link, username, atau tautan tujuan sesuai pesanan promosi kamu (maksimal 500 karakter).")
+
+    if state == "link":
+        link = (update.message.text or "").strip()
+        if not link or len(link) > 500:
+            await update.message.reply_text("Kirim link, username, atau tautan tujuan (maksimal 500 karakter).")
+            return
+        draft["link"] = link
+        context.user_data["task_state"] = "slots"
+        await update.message.reply_text(
+            f"Berapa slot yang kamu butuhkan?\n"
+            f"Rekomendasi awal: {config.TASK_DEFAULT_QUOTA} slot.\n"
+            "Kirim jumlah slot berupa angka (1–10.000)."
+        )
         return
 
+    try:
+        quota = int((update.message.text or "").strip())
+    except ValueError:
+        await update.message.reply_text("Jumlah slot harus berupa angka. Contoh: 20")
+        return
+    if quota < 1 or quota > 10000:
+        await update.message.reply_text("Jumlah slot minimal 1 dan maksimal 10.000.")
+        return
+
+    link = draft["link"]
     reward = int(config.TASK_DEFAULT_REWARD)
-    quota = int(config.TASK_DEFAULT_QUOTA)
     if reward < 1 or quota < 1:
         await update.message.reply_text("Pengaturan bayaran/kuota default belum valid. Hubungi admin.")
         return
@@ -604,7 +635,7 @@ async def task_text_handler(update, context):
         preview = preview[:3490] + "..."
     await update.message.reply_text(
         f"{preview}\n\n"
-        f"📦 Kuota otomatis: {quota} tugas\n"
+        f"✦ Slot pesanan: {quota} tugas\n"
         f"{cost_text}\n\n"
         "Konfirmasi untuk menerbitkan tugas:",
         reply_markup=InlineKeyboardMarkup([[
@@ -647,7 +678,7 @@ async def task_confirm_cb(update, context):
         context.user_data.pop("task_state", None)
         await q.message.reply_text("Tugas admin berhasil dibuat tanpa tagihan advertiser." if free_task else "Tugas berhasil dibuat dan saldo dipotong.")
         try:
-            await context.bot.send_message(config.PROMO_CHANNEL_ID, f"📌 TUGAS BARU SIAP DIKERJAKAN\n{d['title']}\n💰 Reward: {rupiah(d['harga'])} per tugas\n📦 Slot tersedia: {d['sisa_kuota']}\n🔗 Link: {d['link']}", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⚡ KERJAKAN TUGAS SEKARANG", url=f"https://t.me/{config.BOT_USERNAME}?start=promo")]]))
+            await context.bot.send_message(config.PROMO_CHANNEL_ID, f"📌 TUGAS BARU SIAP DIKERJAKAN\n{d['title']}\n💰 Reward: {rupiah(d['harga'])} per tugas\n✦ Slot tersedia: {d['sisa_kuota']}\n🔗 Link: {d['link']}", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⚡ KERJAKAN TUGAS SEKARANG", url=f"https://t.me/{config.BOT_USERNAME}?start=promo")]]))
         except Exception: log.exception("channel task announcement")
     except Exception as e:
         log.exception("task payment")
@@ -939,14 +970,14 @@ async def tugastetap_cmd(update, context):
         enabled = await db.get_fixed_tasks_enabled()
         status = "AKTIF" if enabled else "NONAKTIF"
         await update.message.reply_text(
-            f"Tugas tetap saat ini: {status}\\nGunakan /tugastetap on atau /tugastetap off."
+            f"Tugas promosi saat ini: {status}\\nGunakan /tugastetap on atau /tugastetap off."
         )
         return
     enabled = context.args[0].lower() == "on"
     await db.set_fixed_tasks_enabled(enabled)
     await update.message.reply_text(
-        "✅ Tugas tetap berhasil diaktifkan." if enabled
-        else "⏸️ Tugas tetap dinonaktifkan. Pengguna tidak akan mendapat tugas tetap baru."
+        "✅ Tugas promosi berhasil diaktifkan." if enabled
+        else "⏸️ Tugas promosi dijeda. Pengguna tidak akan menerima tugas baru dari daftar ini."
     )
 
 
@@ -989,17 +1020,17 @@ async def expired_deposit_cleanup(context):
 
 
 async def promo_fixed_task(context):
-    """Promosikan salah satu tugas tetap setiap 30 menit ke channel info."""
+    """Promosikan salah satu tugas setiap 30 menit ke channel info."""
     try:
         if not await db.get_fixed_tasks_enabled():
             return
         task = random.choice(FIXED_TASKS)
         message = (
-            "💸 MAU TAMBAH SALDO? 💸\n"
-            "Ada tugas ringan yang bisa kamu kerjakan sekarang!\n\n"
+            "✦ TUGAS TERSEDIA\n"
+            "Kerjakan tugas berikut dan dapatkan saldo setelah bukti disetujui.\n\n"
             f"📌 {task['title']}\n"
             "💰 Reward: Rp400–Rp600 per bukti yang disetujui\n"
-            "♾️ Slot: UNLIMITED\n"
+            "✦ Slot: UNLIMITED\n"
             f"🔗 Link tugas: {task['link']}\n\n"
             "📸 Kerjakan, screenshot bukti, lalu kirim melalui bot.\n"
             "Saldo masuk setelah admin menyetujui bukti.\n"
@@ -1031,7 +1062,8 @@ async def daily_join_check(context):
             ok,_=await cek_join(context,u["id"])
             if not ok:
                 await db.update_join_status(u["id"],False)
-                await context.bot.send_message(u["id"],"⚠️ Kamu keluar dari grup/channel, akun dikunci sampai join lagi.",reply_markup=join_markup())
+                await db.revoke_referral_commission(u["id"])
+                await context.bot.send_message(u["id"],"⚠️ Kamu keluar dari grup/channel. Akun dikunci sampai bergabung kembali.",reply_markup=join_markup())
     except Exception: log.exception("daily join check")
 
 async def private_callback_guard(update, context):
