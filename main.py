@@ -14,12 +14,12 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 log = logging.getLogger("ryzzcuan")
 
 MENU = [
-    ["⚡ AMBIL TUGAS", "💎 BUAT TUGAS"],
-    ["🎟️ KODE PENUKARAN", "💰 DOMPET"],
+    ["⚡ AMBIL TUGAS"],
+    ["💎 BUAT TUGAS", "💰 DOMPET"],
     ["💳 DEPOSIT", "🌟 REFERRAL"],
+    ["🎟️ KODE PENUKARAN", "🏆 LEADERBOARD"],
     ["📥 RIWAYAT DEPOSIT", "📤 RIWAYAT PENARIKAN"],
-    ["🗂️ TUGAS SAYA"],
-    ["ℹ️ TENTANG", "🏆 LEADERBOARD"],
+    ["ℹ️ TENTANG"],
 ]
 def keyboard():
     return ReplyKeyboardMarkup(MENU, resize_keyboard=True, one_time_keyboard=False)
@@ -271,7 +271,10 @@ async def menu_router(update, context):
             fixed = random.choice(available_fixed)
             await update.message.reply_text(
                 build_fixed_task_guide(fixed),
-                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⚡ KERJAKAN TUGAS INI", callback_data=f"fixedtake:{fixed['key']}")]])
+                reply_markup=InlineKeyboardMarkup([
+                    [InlineKeyboardButton("⚡ KERJAKAN TUGAS INI", callback_data=f"fixedtake:{fixed['key']}")],
+                    [InlineKeyboardButton("🗂️ TUGAS SAYA", callback_data="my_tasks")]
+                ])
             )
             return
         tasks = await db.get_active_tasks()
@@ -283,14 +286,20 @@ async def menu_router(update, context):
                    f"Harga: {rupiah(t['harga'])}\n✦ Slot tersedia: {t['sisa_kuota']}\nCara: {t['cara']}\n"
                    f"Bukti: {t['bukti_perlu']}\nLink: {t['link']}")
             await update.message.reply_text(msg, parse_mode="Markdown",
-                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⚡ AMBIL", callback_data=f"take:{t['id']}")]]))
+                reply_markup=InlineKeyboardMarkup([
+                    [InlineKeyboardButton("⚡ AMBIL", callback_data=f"take:{t['id']}")],
+                    [InlineKeyboardButton("🗂️ TUGAS SAYA", callback_data="my_tasks")]
+                ]))
             shown += 1
         if not available_fixed and shown == 0:
             if not fixed_enabled:
                 empty_text = "Daftar tugas sedang dijeda dan belum ada tugas lain yang tersedia."
             else:
                 empty_text = "Kamu sudah mengirim semua tugas yang tersedia. Terima kasih! ✦"
-            await update.message.reply_text(empty_text, reply_markup=keyboard())
+            await update.message.reply_text(
+                empty_text,
+                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🗂️ TUGAS SAYA", callback_data="my_tasks")]])
+            )
     elif text == "💎 BUAT TUGAS":
         context.user_data.clear()
         await update.message.reply_text(decor("📝 BUAT TUGAS BARU") + "\n🌐 Pilih platform dan jenis aktivitas. Setelah itu kirim link atau username tujuan sesuai pesanan promosi kamu; bayaran dan kuota diatur otomatis.",
@@ -376,12 +385,6 @@ async def menu_router(update, context):
             "Teman yang kamu undang wajib bergabung ke grup dan seluruh channel resmi melalui bot. "
             "Jika mereka keluar, komisi referral akan dibatalkan."
         )
-    elif text == "🗂️ TUGAS SAYA":
-        tasks = await db.get_user_tasks(uid)
-        if not tasks: await update.message.reply_text("Kamu belum membuat tugas.")
-        for t in tasks:
-            await update.message.reply_text(f"{t['title']} | {t['status']} | sisa {t['sisa_kuota']}",
-                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("📥 LIHAT SUBMISSION", callback_data=f"subs:{t['id']}")]]))
     elif text == "ℹ️ TENTANG":
         stats = await db.get_user_activity_stats(uid)
         ref_stats = await db.referral_stats(uid)
@@ -413,6 +416,24 @@ async def menu_router(update, context):
         await update.message.reply_text(decor("🏆 LEADERBOARD HARIAN") + "\n" + ("\n".join(lines) or "Belum ada referral hari ini.") + "\n\n" + prize_note)
     else:
         return
+
+async def my_tasks_cb(update, context):
+    q = update.callback_query
+    await q.answer()
+    if not await callback_access(q, context):
+        return
+    tasks = await db.get_user_tasks(q.from_user.id)
+    if not tasks:
+        await q.message.reply_text("🗂️ Kamu belum membuat tugas.")
+        return
+    for t in tasks:
+        await q.message.reply_text(
+            f"📌 {t['title']} | {t['status']} | sisa {t['sisa_kuota']}",
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton("📥 LIHAT SUBMISSION", callback_data=f"subs:{t['id']}")
+            ]])
+        )
+
 
 async def take_task(update, context):
     q = update.callback_query; await q.answer()
@@ -1034,11 +1055,13 @@ async def create_deposit(q,context,amount):
         await db.delete_all_user_unpaid_deposits(q.from_user.id)
         context.user_data.pop("deposit_tx", None)
         context.user_data.pop("deposit_state", None)
-    # Kode pendek 8 digit disimpan pada transaksi agar tetap sama saat dipakai ulang.
+    # Bonus 10% untuk deposit minimal Rp20.000; jumlah transaksi adalah saldo total yang dikreditkan.
+    bonus = int(amount * 0.10) if amount >= 20000 else 0
+    saldo_masuk = amount + bonus
     deposit_code = f"{random.randint(0, 99999999):08d}"
     tx=await db.create_transaction(
-        q.from_user.id, "deposit", amount, "menunggu_bukti",
-        keterangan=f"ID:{deposit_code}"
+        q.from_user.id, "deposit", saldo_masuk, "menunggu_bukti",
+        keterangan=f"ID:{deposit_code}|NOMINAL:{amount}|BONUS:{bonus}"
     )
     try:
         if os.path.isfile(config.OWNER_QRIS_PHOTO):
@@ -1050,7 +1073,8 @@ async def create_deposit(q,context,amount):
                         "╭──────────────────────\n"
                         f"│ ID : {deposit_code}\n"
                         f"│ 💵 Nominal : {rupiah(amount)}\n"
-                        "│ ⏳ Berlaku : 15 menit\n"
+                        + (f"│ 🎁 Bonus 10% : +{rupiah(bonus)}\n│ 💰 Saldo masuk : {rupiah(saldo_masuk)}\n" if bonus else "")
+                        + "│ ⏳ Berlaku : 15 menit\n"
                         "╰──────────────────────\n\n"
                         "1. Scan QRIS dan selesaikan pembayaran.\n"
                         "2. Tekan tombol SUDAH BAYAR.\n"
@@ -1115,7 +1139,12 @@ async def deposit_photo_handler(update, context):
     current_tx = await db.get_transaction(txid)
     if not current_tx:
         raise RuntimeError(f"Transaksi deposit {txid} tidak ditemukan.")
-    amount = int(current_tx.get("jumlah") or 0)
+    saldo_masuk = int(current_tx.get("jumlah") or 0)
+    metadata = current_tx.get("keterangan") or ""
+    nominal_match = re.search(r"(?:^|\\|)NOMINAL:(\\d+)", metadata)
+    bonus_match = re.search(r"(?:^|\\|)BONUS:(\\d+)", metadata)
+    amount = int(nominal_match.group(1)) if nominal_match else saldo_masuk
+    bonus = int(bonus_match.group(1)) if bonus_match else 0
     kb = InlineKeyboardMarkup([[
         InlineKeyboardButton("✅ APPROVE", callback_data=f"deposit:ok:{txid}"),
         InlineKeyboardButton("❌ TOLAK", callback_data=f"deposit:no:{txid}")
@@ -1125,7 +1154,9 @@ async def deposit_photo_handler(update, context):
             context, photo,
             caption=(f"✦ 𝗗𝗘𝗣𝗢𝗦𝗜𝗧 𝗕𝗔𝗥𝗨 ✦\n"
                      f"User: @{u.username or '-'} (ID: {u.id})\n"
-                     f"Nominal: {rupiah(amount)}\nID: {txid}"),
+                     f"Nominal: {rupiah(amount)}\n"
+                     + (f"Bonus 10%: +{rupiah(bonus)}\nTotal saldo masuk: {rupiah(saldo_masuk)}\n" if bonus else "")
+                     + f"ID: {txid}"),
             reply_markup=kb
         )
     except Exception as e:
@@ -1346,11 +1377,24 @@ async def transaction_cb(update,context):
     uid=int(tx["user_id"]); amount=int(tx["jumlah"])
     try:
         if kind=="deposit":
+            metadata = tx.get("keterangan") or ""
+            nominal_match = re.search(r"(?:^|\\|)NOMINAL:(\\d+)", metadata)
+            bonus_match = re.search(r"(?:^|\\|)BONUS:(\\d+)", metadata)
+            saldo_masuk = amount
+            nominal = int(nominal_match.group(1)) if nominal_match else amount
+            bonus = int(bonus_match.group(1)) if bonus_match else 0
             if action=="ok":
-                await db.approve_deposit(txid); await context.bot.send_message(uid,f"✅ Deposit berhasil! Saldo kamu sekarang {rupiah(await db.get_saldo(uid))}.")
+                await db.approve_deposit(txid)
+                await context.bot.send_message(
+                    uid,
+                    f"✅ Deposit berhasil! Nominal: {rupiah(nominal)}"
+                    + (f" | Bonus 10%: +{rupiah(bonus)}" if bonus else "")
+                    + f"\nTotal saldo masuk: {rupiah(saldo_masuk)}.\nSaldo kamu sekarang {rupiah(await db.get_saldo(uid))}."
+                )
                 await context.bot.send_message(config.PROMO_CHANNEL_ID, notif_transaksi(
-                    "DEPOSIT SUCCESS", txid, f"ID {uid}", amount, "QRIS",
-                    "✅ BERHASIL DISETUJUI", "📢 Saldo berhasil ditambahkan ke akun pengguna."),
+                    "DEPOSIT SUCCESS", txid, f"ID {uid}", nominal, "QRIS",
+                    "✅ BERHASIL DISETUJUI",
+                    f"📢 Total saldo masuk: {rupiah(saldo_masuk)}" + (f" (termasuk bonus {rupiah(bonus)})" if bonus else "")),
                     parse_mode="HTML")
             else:
                 await db.reject_deposit(txid); await context.bot.send_message(uid,"❌ Bukti deposit ditolak. Pastikan foto jelas dan nominal sesuai.")
@@ -1516,6 +1560,7 @@ def main():
     app.add_handler(CallbackQueryHandler(private_callback_guard), group=-1)
     app.add_handler(CallbackQueryHandler(check_join_cb,pattern="^check_join$"))
     app.add_handler(CallbackQueryHandler(take_task,pattern="^take:"))
+    app.add_handler(CallbackQueryHandler(my_tasks_cb,pattern="^my_tasks$"))
     app.add_handler(CallbackQueryHandler(fixed_task_take_cb,pattern="^fixedtake:"))
     app.add_handler(CallbackQueryHandler(worktask_cb,pattern="^worktask:(done|cancel)$"))
     app.add_handler(CallbackQueryHandler(fixed_task_review_cb,pattern="^fixedreview:"))
@@ -1534,13 +1579,13 @@ def main():
     # preventing the next workflow/menu handler from seeing the same update.
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.PHOTO & ~filters.COMMAND,deposit_photo_handler), group=1)
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.PHOTO & ~filters.COMMAND,proof_handler), group=2)
-    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND & ~filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|📥 RIWAYAT DEPOSIT|📤 RIWAYAT PENARIKAN|🗂️ TUGAS SAYA|ℹ️ TENTANG|🏆 LEADERBOARD)$"),deposit_text_handler), group=1)
-    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND & ~filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|📥 RIWAYAT DEPOSIT|📤 RIWAYAT PENARIKAN|🗂️ TUGAS SAYA|ℹ️ TENTANG|🏆 LEADERBOARD)$"),wd_text_handler), group=2)
-    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND & ~filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|📥 RIWAYAT DEPOSIT|📤 RIWAYAT PENARIKAN|🗂️ TUGAS SAYA|ℹ️ TENTANG|🏆 LEADERBOARD)$"),task_text_handler), group=3)
-    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND & ~filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|📥 RIWAYAT DEPOSIT|📤 RIWAYAT PENARIKAN|🗂️ TUGAS SAYA|ℹ️ TENTANG|🏆 LEADERBOARD)$"),voucher_handler), group=4)
-    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND & ~filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|📥 RIWAYAT DEPOSIT|📤 RIWAYAT PENARIKAN|🗂️ TUGAS SAYA|ℹ️ TENTANG|🏆 LEADERBOARD)$"),reject_reason_handler), group=5)
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND & ~filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|📥 RIWAYAT DEPOSIT|📤 RIWAYAT PENARIKAN|ℹ️ TENTANG|🏆 LEADERBOARD)$"),deposit_text_handler), group=1)
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND & ~filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|📥 RIWAYAT DEPOSIT|📤 RIWAYAT PENARIKAN|ℹ️ TENTANG|🏆 LEADERBOARD)$"),wd_text_handler), group=2)
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND & ~filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|📥 RIWAYAT DEPOSIT|📤 RIWAYAT PENARIKAN|ℹ️ TENTANG|🏆 LEADERBOARD)$"),task_text_handler), group=3)
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND & ~filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|📥 RIWAYAT DEPOSIT|📤 RIWAYAT PENARIKAN|ℹ️ TENTANG|🏆 LEADERBOARD)$"),voucher_handler), group=4)
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND & ~filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|📥 RIWAYAT DEPOSIT|📤 RIWAYAT PENARIKAN|ℹ️ TENTANG|🏆 LEADERBOARD)$"),reject_reason_handler), group=5)
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.Regex(r"^(🎟️ KODE PENUKARAN|📥 RIWAYAT DEPOSIT|📤 RIWAYAT PENARIKAN)$"), history_redeem_router), group=0)
-    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|🗂️ TUGAS SAYA|ℹ️ TENTANG|🏆 LEADERBOARD)$"), menu_router), group=6)
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|ℹ️ TENTANG|🏆 LEADERBOARD)$"), menu_router), group=6)
     app.job_queue.run_repeating(daily_join_check,interval=86400,first=60)
     app.job_queue.run_repeating(expired_deposit_cleanup,interval=60,first=60)
     app.job_queue.run_repeating(promo_fixed_task,interval=1800,first=20)
