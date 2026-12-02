@@ -125,7 +125,7 @@ async def menu_router(update, context):
             await update.message.reply_text("Kamu sudah mengirim semua tugas tetap yang tersedia dan belum ada tugas lain. Terima kasih! ✨", reply_markup=keyboard())
     elif text == "💎 BUAT TUGAS":
         context.user_data.clear()
-        await update.message.reply_text(decor("📝 BUAT TUGAS BARU") + "\n🌐 Pilih platform dan jenis aktivitas. Setelah itu cukup kirim link; bayaran dan kuota diatur otomatis.",
+        await update.message.reply_text(decor("📝 BUAT TUGAS BARU") + "\n🌐 Pilih platform dan jenis aktivitas. Setelah itu kirim link atau username tujuan sesuai pesanan promosi kamu; bayaran dan kuota diatur otomatis.",
             reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🎵 TikTok", callback_data="plat:TikTok"),
             InlineKeyboardButton("📸 Instagram", callback_data="plat:Instagram")],
             [InlineKeyboardButton("✈️ Telegram", callback_data="plat:Telegram"),
