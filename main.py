@@ -86,6 +86,8 @@ async def check_join_cb(update, context):
 
 async def menu_router(update, context):
     if not await ensure_access(update, context): return
+    for key in ("task_state", "taskdraft", "deposit_state", "deposit_tx", "wd_state", "wd_amount", "wd_number", "wd_method", "redeem_wait"):
+        context.user_data.pop(key, None)
     text = update.message.text
     uid = update.effective_user.id
     if text == "⚡ AMBIL TUGAS":
@@ -607,11 +609,11 @@ def main():
     # preventing the next workflow/menu handler from seeing the same update.
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.PHOTO & ~filters.COMMAND,deposit_photo_handler), group=1)
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.PHOTO & ~filters.COMMAND,proof_handler), group=2)
-    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND,deposit_text_handler), group=1)
-    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND,wd_text_handler), group=2)
-    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND,task_text_handler), group=3)
-    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND,voucher_handler), group=4)
-    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND,reject_reason_handler), group=5)
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND & ~filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|🧾 RIWAYAT|🗂️ TUGAS SAYA|ℹ️ TENTANG|🏆 LEADERBOARD)$"),deposit_text_handler), group=1)
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND & ~filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|🧾 RIWAYAT|🗂️ TUGAS SAYA|ℹ️ TENTANG|🏆 LEADERBOARD)$"),wd_text_handler), group=2)
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND & ~filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|🧾 RIWAYAT|🗂️ TUGAS SAYA|ℹ️ TENTANG|🏆 LEADERBOARD)$"),task_text_handler), group=3)
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND & ~filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|🧾 RIWAYAT|🗂️ TUGAS SAYA|ℹ️ TENTANG|🏆 LEADERBOARD)$"),voucher_handler), group=4)
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND & ~filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|🧾 RIWAYAT|🗂️ TUGAS SAYA|ℹ️ TENTANG|🏆 LEADERBOARD)$"),reject_reason_handler), group=5)
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|🧾 RIWAYAT|🗂️ TUGAS SAYA|ℹ️ TENTANG|🏆 LEADERBOARD)$"), menu_router), group=6)
     app.job_queue.run_repeating(daily_join_check,interval=86400,first=60)
     app.add_error_handler(error_handler)
