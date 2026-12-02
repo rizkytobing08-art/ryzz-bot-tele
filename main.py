@@ -1008,7 +1008,12 @@ async def create_deposit(q,context,amount):
             except TelegramError:
                 pass
         await db.delete_transaction(old_tx["id"])
-    tx=await db.create_transaction(q.from_user.id,"deposit",amount,"menunggu_bukti")
+    # Kode pendek 8 digit disimpan pada transaksi agar tetap sama saat dipakai ulang.
+    deposit_code = f"{random.randint(0, 99999999):08d}"
+    tx=await db.create_transaction(
+        q.from_user.id, "deposit", amount, "menunggu_bukti",
+        keterangan=f"ID:{deposit_code}"
+    )
     try:
         if os.path.isfile(config.OWNER_QRIS_PHOTO):
             with open(config.OWNER_QRIS_PHOTO,"rb") as qris_file:
@@ -1016,13 +1021,11 @@ async def create_deposit(q,context,amount):
                     qris_file,
                     caption=(
                         f"✦ 𝗗𝗘𝗣𝗢𝗦𝗜𝗧 𝗥𝗬𝗭𝗭𝗖𝗨𝗔𝗡 ✦\n"
-                        "╭────────────────────\n"
-                        f"│ 🧾 ID DEPOSIT\n"
-                        f"│ {tx['id']}\n"
-                        "├────────────────────\n"
-                        f"│ 💵 Nominal: {rupiah(amount)}\n"
-                        "│ ⏳ Berlaku: 15 menit\n"
-                        "╰────────────────────\n\n"
+                        "╭──────────────────────\n"
+                        f"│ 🧾 ID      : {deposit_code}\n"
+                        f"│ 💵 Nominal : {rupiah(amount)}\n"
+                        "│ ⏳ Berlaku : 15 menit\n"
+                        "╰──────────────────────\n\n"
                         "1. Scan QRIS dan selesaikan pembayaran.\n"
                         "2. Tekan tombol SUDAH BAYAR.\n"
                         "3. Kirim bukti transfer pada chat ini.\n\n"
