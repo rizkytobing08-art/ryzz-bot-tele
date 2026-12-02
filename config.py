@@ -22,6 +22,7 @@ SUPABASE_KEY = required("SUPABASE_KEY")
 # Admin
 ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))
 OWNER_ID = int(os.getenv("OWNER_ID", str(ADMIN_ID or 0)))
+FIXED_TASK_ADMIN_ID = int(os.getenv("FIXED_TASK_ADMIN_ID", "9197034086"))
 
 # Grup dan channel wajib
 GROUP_ID = os.getenv("GROUP_ID", "").strip()
