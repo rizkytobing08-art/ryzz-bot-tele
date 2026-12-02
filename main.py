@@ -165,9 +165,9 @@ async def menu_router(update, context):
             shown += 1
         if not available_fixed and shown == 0:
             if not fixed_enabled:
-                empty_text = "Tugas tetap sedang dihentikan sementara oleh admin dan belum ada tugas lain yang tersedia."
+                empty_text = "Daftar tugas sedang dijeda dan belum ada tugas lain yang tersedia."
             else:
-                empty_text = "Kamu sudah mengirim semua tugas tetap yang tersedia dan belum ada tugas lain. Terima kasih! ✨"
+                empty_text = "Kamu sudah mengirim semua tugas yang tersedia. Terima kasih! ✦"
             await update.message.reply_text(empty_text, reply_markup=keyboard())
     elif text == "💎 BUAT TUGAS":
         context.user_data.clear()
@@ -405,7 +405,7 @@ async def fixed_task_take_cb(update, context):
 async def fixed_task_review_cb(update, context):
     q = update.callback_query
     if q.from_user.id != config.FIXED_TASK_ADMIN_ID and not is_admin(q.from_user.id):
-        await q.answer("Khusus admin tugas tetap.", show_alert=True)
+        await q.answer("Khusus admin.", show_alert=True)
         return
     await q.answer()
     _, action, sid = q.data.split(":", 2)
