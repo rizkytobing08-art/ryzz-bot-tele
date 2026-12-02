@@ -29,18 +29,27 @@ def decor(title): return f"✦ ┌「{title}」┐ ✦"
 
 def notif_transaksi(judul, txid, nama, jumlah, metode, status, catatan=""):
     waktu = datetime.now(ZoneInfo(config.TIMEZONE)).strftime("%d/%m/%Y %H:%M:%S")
+    rows = [
+        ("ID Transaksi", txid),
+        ("Nama Pengguna", nama),
+        ("Jumlah", rupiah(jumlah)),
+        ("Metode", metode),
+        ("Waktu", f"{waktu} WIB"),
+        ("Status", status),
+    ]
+    lebar = max(len(label) for label, _ in rows)
+    isi = "\\n".join(
+        f"{html.escape(label.ljust(lebar))} : {html.escape(str(value))}"
+        for label, value in rows
+    )
+    if catatan:
+        isi += f"\\n\\n{html.escape(catatan)}"
     return (
-        f"💸 {judul} 💸\n"
-        "━━━━━━━━━━━━━━━━━━━━\n"
-        f"📌 ID Transaksi : {txid}\n"
-        f"👤 Nama Pengguna : {nama}\n"
-        f"💵 Jumlah        : {rupiah(jumlah)}\n"
-        f"🏦 Metode        : {metode}\n"
-        f"🕒 Waktu         : {waktu} WIB\n"
-        "━━━━━━━━━━━━━━━━━━━━\n"
-        f"✨ Status        : {status}\n"
-        f"{catatan}\n"
-        "━━━━━━━━━━━━━━━━━━━━"
+        f"💸 <b>{html.escape(judul)}</b> 💸\\n"
+        "━━━━━━━━━━━━━━━━━━━━\\n"
+        f"<pre>{isi}</pre>"
+        "━━━━━━━━━━━━━━━━━━━━\\n"
+        "<b>✦ RYZZCUAN ✦</b>"
     )
 
 def hitung_lama_acc(created_at):
@@ -1192,13 +1201,6 @@ async def wd_confirm_cb(update, context):
             f"PENARIKAN BARU\nUser: @{q.from_user.username or '-'} (ID: {q.from_user.id})\nNominal: {rupiah(amount)}\nMetode: {method}\nTujuan: {number}\nID: {tx}",
             reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ SETUJUI / SUDAH TF", callback_data=f"withdraw:ok:{tx}"), InlineKeyboardButton("TOLAK", callback_data=f"withdraw:no:{tx}")]])
         )
-        try:
-            await context.bot.send_message(config.PROMO_CHANNEL_ID, notif_transaksi(
-                "PENGAJUAN PENARIKAN", tx, f"@{q.from_user.username or q.from_user.id}",
-                amount, method, "⏳ MENUNGGU PERSETUJUAN ADMIN",
-                "📣 Dana diproses setelah admin menyetujui penarikan."))
-        except Exception:
-            log.exception("channel withdraw pending announcement")
     except Exception as e:
         await q.message.reply_text(f"Pengajuan gagal: {str(e)[:160]}")
     for key in ("wd_state", "wd_amount", "wd_number", "wd_method"):
@@ -1258,12 +1260,10 @@ async def transaction_cb(update,context):
                 await db.approve_deposit(txid); await context.bot.send_message(uid,f"✅ Deposit berhasil! Saldo kamu sekarang {rupiah(await db.get_saldo(uid))}.")
                 await context.bot.send_message(config.PROMO_CHANNEL_ID, notif_transaksi(
                     "DEPOSIT SUCCESS", txid, f"ID {uid}", amount, "QRIS",
-                    "✅ BERHASIL DISETUJUI", "📢 Saldo masuk setelah admin melakukan ACC."))
+                    "✅ BERHASIL DISETUJUI", "📢 Saldo berhasil ditambahkan ke akun pengguna."),
+                    parse_mode="HTML")
             else:
                 await db.reject_deposit(txid); await context.bot.send_message(uid,"❌ Bukti deposit ditolak. Pastikan foto jelas dan nominal sesuai.")
-                await context.bot.send_message(config.PROMO_CHANNEL_ID, notif_transaksi(
-                    "DEPOSIT UPDATE", txid, f"ID {uid}", amount, "QRIS",
-                    "❌ DITOLAK ADMIN", "📢 Silakan hubungi admin untuk informasi lebih lanjut."))
         elif kind=="withdraw":
             if action=="ok":
                 lama_acc = hitung_lama_acc(tx.get("created_at"))
@@ -1271,14 +1271,11 @@ async def transaction_cb(update,context):
                 await context.bot.send_message(config.PROMO_CHANNEL_ID, notif_transaksi(
                     "WITHDRAWAL SUCCESS", txid, f"ID {uid}", amount,
                     tx.get("metode_penarikan") or "Transfer", "✅ BERHASIL DIKIRIM",
-                    f"⏱️ Waktu ACC admin: {lama_acc} sejak pengajuan penarikan."))
+                    f"⏱️ Waktu ACC admin: {lama_acc} sejak pengajuan penarikan."),
+                    parse_mode="HTML")
             else:
                 await db.reject_withdraw(txid,"Ditolak oleh admin")
                 await context.bot.send_message(uid,f"❌ Penarikan {rupiah(amount)} ditolak. Saldo {rupiah(amount)} sudah dikembalikan.")
-                await context.bot.send_message(config.PROMO_CHANNEL_ID, notif_transaksi(
-                    "WITHDRAWAL UPDATE", txid, f"ID {uid}", amount,
-                    tx.get("metode_penarikan") or "Transfer", "❌ DITOLAK ADMIN",
-                    "📢 Saldo pengguna telah dikembalikan."))
         await q.edit_message_reply_markup(None)
         await q.message.reply_text("✅ Sudah diproses.")
     except Exception as e:
