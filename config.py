@@ -1,0 +1,33 @@
+import os
+import sys
+from dotenv import load_dotenv
+
+load_dotenv()
+
+def required(name: str) -> str:
+    value = os.getenv(name, "").strip()
+    if not value:
+        print(f"{name} belum diisi di ENV", file=sys.stderr)
+        raise SystemExit(1)
+    return value
+
+BOT_TOKEN = required("BOT_TOKEN")
+SUPABASE_URL = required("SUPABASE_URL")
+SUPABASE_KEY = required("SUPABASE_SERVICE_ROLE_KEY")
+
+ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))
+OWNER_ID = int(os.getenv("OWNER_ID", str(ADMIN_ID or 0)))
+GROUP_ID = os.getenv("GROUP_ID", "").strip()
+CHANNEL_ID = os.getenv("CHANNEL_ID", "").strip()
+GROUP_LINK = os.getenv("GROUP_LINK", "https://t.me/marketplaceryzz")
+CHANNEL_LINK = os.getenv("CHANNEL_LINK", "https://t.me/testimonyryzz")
+OWNER_QRIS_PHOTO = os.getenv("OWNER_QRIS_PHOTO", "qris.webp")
+OWNER_DANA_NUMBER = os.getenv("OWNER_DANA_NUMBER", "")
+FEE_PERSEN = int(os.getenv("FEE_PERSEN", "5"))
+MIN_WITHDRAW = int(os.getenv("MIN_WITHDRAW", "10000"))
+MAX_WITHDRAW = int(os.getenv("MAX_WITHDRAW", "100000"))
+MIN_DEPOSIT = int(os.getenv("MIN_DEPOSIT", "1000"))
+MAX_DEPOSIT = int(os.getenv("MAX_DEPOSIT", "100000"))
+KOMISI_REFERRAL = int(os.getenv("KOMISI_REFERRAL", "600"))
+CONTACT_ADMIN = os.getenv("CONTACT_ADMIN", "@admin")
+TIMEZONE = os.getenv("TIMEZONE", "Asia/Jakarta")
