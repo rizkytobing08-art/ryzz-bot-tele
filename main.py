@@ -172,8 +172,11 @@ async def activate_referral_and_notify(context, user_id):
         f"🕒 Waktu : {html.escape(now_wib)}\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
         "💎 <b>Bonus sudah ditambahkan ke saldo kamu.</b>\n\n"
-        "🚀 Terus bagikan link referral kamu dan ajak lebih banyak teman untuk bergabung bersama RyzzCuan!\n"
-        "❤️ Terima kasih sudah menjadi bagian dari RyzzCuan."
+        "⚠️ <b>PENTING:</b> Jika teman yang kamu undang keluar dari grup atau salah satu channel wajib, "
+        "bonus/komisi referral akan dicabut dan saldo bonus tersebut dapat dikurangi kembali. "
+        "Pastikan teman tetap bergabung agar referral tetap memenuhi ketentuan.\\n\\n"
+        "🌟 Terus dukung RyzzCuan dengan mengundang teman yang benar-benar ingin bergabung dan mengikuti aturan.\\n"
+        "🤝 Terima kasih atas kepercayaan dan dukungan kamu. Semoga bonus referral ini bermanfaat! ❤️"
     )
     try:
         await context.bot.send_message(chat_id=referrer_id, text=inviter_notice, parse_mode="HTML")
