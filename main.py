@@ -194,7 +194,7 @@ async def menu_router(update, context):
         now = datetime.now(ZoneInfo(config.TIMEZONE))
         start = now.replace(hour=0, minute=0, second=0, microsecond=0)
         end = start + timedelta(days=1)
-        ranking = await db.get_daily_referral_leaderboard(start.isoformat(), end.isoformat(), 10)
+        ranking = await db.get_daily_referral_leaderboard(start.isoformat(), end.isoformat(), 50)
         lines = []
         for i, item in enumerate(ranking, 1):
             user = await db.get_user(item["user_id"])
@@ -786,7 +786,7 @@ async def wd_confirm_cb(update, context):
         await context.bot.send_message(
             config.FIXED_TASK_ADMIN_ID,
             f"PENARIKAN BARU\nUser: @{q.from_user.username or '-'} (ID: {q.from_user.id})\nNominal: {rupiah(amount)}\nMetode: {method}\nTujuan: {number}\nID: {tx}",
-            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("SUDAH TF", callback_data=f"withdraw:ok:{tx}"), InlineKeyboardButton("TOLAK", callback_data=f"withdraw:no:{tx}")]])
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ SETUJUI / SUDAH TF", callback_data=f"withdraw:ok:{tx}"), InlineKeyboardButton("TOLAK", callback_data=f"withdraw:no:{tx}")]])
         )
         try:
             await context.bot.send_message(config.PROMO_CHANNEL_ID, f"📤 Pengajuan penarikan baru: {rupiah(amount)} melalui {method}. Status: menunggu persetujuan admin.")
