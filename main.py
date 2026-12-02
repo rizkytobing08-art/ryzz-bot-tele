@@ -979,8 +979,10 @@ async def deposit_cb(update, context):
             unpaid = await db.get_unpaid_deposits_for_user(q.from_user.id)
             tx = unpaid[0] if unpaid else None
             txid = tx.get("id") if tx else None
-        if tx and int(tx["user_id"]) == q.from_user.id and tx.get("jenis") == "deposit" and tx.get("status") == "menunggu_bukti":
-            await db.cancel_deposit(txid, q.from_user.id)
+        if tx and int(tx.get("user_id", 0)) == q.from_user.id and tx.get("status") == "menunggu_bukti":
+            # Hapus record QRIS yang belum dibayar secara langsung. Tidak bergantung
+            # pada nama kolom jenis/status tambahan di database.
+            await db.delete_user_unpaid_deposit(txid, q.from_user.id)
             if tx.get("qris_message_id"):
                 try:
                     await context.bot.delete_message(q.from_user.id, int(tx["qris_message_id"]))
