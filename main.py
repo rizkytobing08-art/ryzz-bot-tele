@@ -371,6 +371,9 @@ async def fixed_task_take_cb(update, context):
     await q.answer()
     if not await callback_access(q, context):
         return
+    if not await db.get_fixed_tasks_enabled():
+        await q.message.reply_text("Tugas tetap sedang dinonaktifkan admin.")
+        return
     key = q.data.split(":", 1)[1]
     task = next((x for x in FIXED_TASKS if x["key"] == key), None)
     if not task:
