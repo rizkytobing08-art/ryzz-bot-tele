@@ -1024,6 +1024,166 @@ async def deposit_photo_handler(update, context):
     )
 
 
+async def withdraw_start(update, context):
+    saldo = await db.get_saldo(update.effective_user.id)
+    context.user_data["wd_state"] = "amount"
+    amounts = [15000, 30000, 50000, 100000]
+    buttons = [
+        [InlineKeyboardButton(rupiah(amount), callback_data=f"wd:{amount}")]
+        for amount in amounts
+        if config.MIN_WITHDRAW <= amount <= config.MAX_WITHDRAW
+    ]
+    await update.effective_message.reply_text(
+        f"𝗣𝗜𝗟𝗜𝗛 𝗡𝗢𝗠𝗜𝗡𝗔𝗟 𝗣𝗘𝗡𝗔𝗥𝗜𝗞𝗔𝗡\n"
+        f"Saldo tersedia: {rupiah(saldo)}\n\n"
+        "Pilih nominal yang ingin kamu tarik:",
+        reply_markup=InlineKeyboardMarkup(buttons)
+    )
+
+
+async def wd_cb(update, context):
+    q = update.callback_query
+    await q.answer()
+    if not await callback_access(q, context):
+        return
+    value = q.data.split(":", 1)[1]
+    if value == "start":
+        await withdraw_start(update, context)
+        return
+    saldo = await db.get_saldo(q.from_user.id)
+    if value == "other":
+        context.user_data["wd_state"] = "amount_text"
+        await q.message.reply_text("Kirim nominal penarikan:")
+        return
+    amount = min(saldo, config.MAX_WITHDRAW) if value == "all" else int(value)
+    await wd_amount(q.message, context, q.from_user.id, amount)
+
+
+async def wd_amount(message, context, uid, amount):
+    saldo = await db.get_saldo(uid)
+    if amount < config.MIN_WITHDRAW:
+        await message.reply_text(f"Minimal penarikan {rupiah(config.MIN_WITHDRAW)}. Saldo kamu {rupiah(saldo)}.")
+        return
+    if amount > config.MAX_WITHDRAW:
+        await message.reply_text(f"Maksimal penarikan {rupiah(config.MAX_WITHDRAW)} per transaksi.")
+        return
+    if amount > saldo:
+        await message.reply_text("Saldo tidak cukup.")
+        return
+    context.user_data["wd_amount"] = amount
+    context.user_data["wd_state"] = "method"
+    await message.reply_text(
+        f"𝗡𝗢𝗠𝗜𝗡𝗔𝗟 𝗣𝗘𝗡𝗔𝗥𝗜𝗞𝗔𝗡: {rupiah(amount)}\nPilih rekening tujuan:",
+        reply_markup=InlineKeyboardMarkup([
+            [InlineKeyboardButton("DANA", callback_data="wdmethod:DANA"), InlineKeyboardButton("GoPay", callback_data="wdmethod:GoPay")],
+            [InlineKeyboardButton("OVO", callback_data="wdmethod:OVO"), InlineKeyboardButton("SeaBank", callback_data="wdmethod:SeaBank")]
+        ])
+    )
+
+
+async def wd_method_cb(update, context):
+    q = update.callback_query
+    await q.answer()
+    if not await callback_access(q, context):
+        return
+    method = q.data.split(":", 1)[1]
+    if method not in ("DANA", "GoPay", "OVO", "SeaBank") or not context.user_data.get("wd_amount"):
+        await q.message.reply_text("Sesi penarikan berakhir. Silakan ulangi dari Dompet.")
+        return
+    context.user_data["wd_method"] = method
+    context.user_data["wd_state"] = "number"
+    hint = "nomor rekening SeaBank" if method == "SeaBank" else "nomor HP (contoh 081234567890)"
+    await q.message.reply_text(f"Kirim {hint} tujuan {method}:")
+
+
+async def wd_text_handler(update, context):
+    # Input teks hanya dipakai untuk nomor tujuan setelah nominal dipilih dari tombol.
+    if context.user_data.get("wd_state") != "number":
+        return
+    value = (update.message.text or "").strip()
+    method = context.user_data.get("wd_method")
+    number = re.sub(r"\s+", "", value)
+    valid = bool(re.fullmatch(r"\d{10,16}", number)) if method == "SeaBank" else bool(re.fullmatch(r"08\d{8,11}", number))
+    if not valid:
+        await update.message.reply_text("✦ Nomor rekening tidak valid. Periksa kembali nomor tujuan.")
+        return
+    context.user_data["wd_number"] = number
+    context.user_data["wd_state"] = "confirm"
+    await update.message.reply_text(
+        f"✦ Konfirmasi penarikan\nNominal: {rupiah(context.user_data['wd_amount'])}\nMetode: {method}\nTujuan: {number}",
+        reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("YA, TARIK", callback_data="wd:confirm"), InlineKeyboardButton("BATAL", callback_data="wd:cancel")]])
+    )
+
+async def wd_confirm_cb(update, context):
+    q = update.callback_query
+    await q.answer()
+    if q.data == "wd:cancel":
+        for key in ("wd_state", "wd_amount", "wd_number", "wd_method"):
+            context.user_data.pop(key, None)
+        await q.message.reply_text("Penarikan dibatalkan.")
+        return
+    amount = context.user_data.get("wd_amount")
+    number = context.user_data.get("wd_number")
+    method = context.user_data.get("wd_method")
+    if not amount or not number or not method:
+        await q.message.reply_text("Sesi penarikan berakhir. Ulangi dari menu Dompet.")
+        return
+    try:
+        tx = await db.create_withdraw(q.from_user.id, amount, number, method)
+        saldo = await db.get_saldo(q.from_user.id)
+        await q.message.reply_text(f"Pengajuan penarikan {rupiah(amount)} ke {method} {number} berhasil dikirim. Saldo sekarang {rupiah(saldo)}.")
+        await context.bot.send_message(
+            config.FIXED_TASK_ADMIN_ID,
+            f"PENARIKAN BARU\nUser: @{q.from_user.username or '-'} (ID: {q.from_user.id})\nNominal: {rupiah(amount)}\nMetode: {method}\nTujuan: {number}\nID: {tx}",
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ SETUJUI / SUDAH TF", callback_data=f"withdraw:ok:{tx}"), InlineKeyboardButton("TOLAK", callback_data=f"withdraw:no:{tx}")]])
+        )
+        try:
+            await context.bot.send_message(config.PROMO_CHANNEL_ID, f"📤 Pengajuan penarikan baru: {rupiah(amount)} melalui {method}. Status: menunggu persetujuan admin.")
+        except Exception:
+            log.exception("channel withdraw pending announcement")
+    except Exception as e:
+        await q.message.reply_text(f"Pengajuan gagal: {str(e)[:160]}")
+    for key in ("wd_state", "wd_amount", "wd_number", "wd_method"):
+        context.user_data.pop(key, None)
+
+
+async def review_cb(update,context):
+    q=update.callback_query; await q.answer()
+    parts=q.data.split(":"); action,sid=parts[1],parts[2]
+    sub=await db.get_submission(sid)
+    if not sub: await q.message.reply_text("Submission tidak ditemukan."); return
+    task=await db.get_task(sub["task_id"])
+    if not (is_admin(q.from_user.id) or q.from_user.id == int(task["owner_id"])):
+        await q.answer("Khusus pemilik tugas/admin.",show_alert=True); return
+    if action=="reject":
+        context.user_data["reject_submission"]=sid
+        await q.message.reply_text("Kirim alasan penolakan sebagai pesan berikutnya.")
+        return
+    try:
+        await db.update_submission_status(sid,"approved")
+        await context.bot.send_message(sub["user_id"],"✅ Bukti tugas kamu disetujui! Saldo sudah ditambahkan.")
+        await q.edit_message_reply_markup(None)
+    except Exception as e: await q.message.reply_text(f"Gagal approve: {str(e)[:150]}")
+
+async def reject_reason_handler(update,context):
+    sid=context.user_data.pop("reject_submission",None)
+    if not sid: return
+    reason=update.message.text[:500]
+    sub=await db.get_submission(sid)
+    await db.update_submission_status(sid,"rejected",reason)
+    await context.bot.send_message(sub["user_id"],f"❌ Bukti ditolak. Alasan: {reason}. Kamu dapat mengirim ulang sesuai instruksi tugas jika masih diizinkan.")
+    await update.message.reply_text("Submission ditolak.")
+
+async def subs_cb(update,context):
+    q=update.callback_query; await q.answer()
+    tid=q.data.split(":",1)[1]; t=await db.get_task(tid)
+    if not t or (q.from_user.id!=int(t["owner_id"]) and not is_admin(q.from_user.id)): return
+    subs=await db.get_task_submissions(tid)
+    if not subs: await q.message.reply_text("Belum ada submission pending."); return
+    for s in subs:
+        await q.message.reply_text(f"Submission {s['id']}\nWorker: {s['user_id']}\n{ s.get('bukti_text') or ''}",
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ APPROVE",callback_data=f"review:approve:{s['id']}"),InlineKeyboardButton("❌ REJECT",callback_data=f"review:reject:{s['id']}")]]))
+
 async def transaction_cb(update,context):
     q=update.callback_query
     if not is_admin(q.from_user.id):
