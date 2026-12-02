@@ -520,7 +520,7 @@ async def transaction_cb(update,context):
                 await db.reject_deposit(txid); await context.bot.send_message(uid,"❌ Bukti deposit ditolak. Pastikan foto jelas dan nominal sesuai.")
         elif kind=="withdraw":
             if action=="ok":
-                await db.approve_withdraw(txid); await context.bot.send_message(uid,f"✅ Penarikan {rupiah(amount)} ke DANA {tx['nomor_dana']} berhasil! Cek DANA kamu. Terima kasih sudah pakai RyzzCuan Bot.")
+                await db.approve_withdraw(txid); await context.bot.send_message(uid, f"Penarikan {rupiah(amount)} ke {tx.get('metode_penarikan') or 'rekening'} {tx['nomor_dana']} berhasil! Terima kasih sudah menggunakan RyzzCuan Bot.")
             else:
                 await db.reject_withdraw(txid,"Ditolak oleh admin"); await context.bot.send_message(uid,f"❌ Penarikan {rupiah(amount)} ditolak. Saldo {rupiah(amount)} sudah dikembalikan.")
         await q.edit_message_reply_markup(None)
@@ -606,12 +606,12 @@ def main():
     # Separate handler groups let a handler decline an unrelated message without
     # preventing the next workflow/menu handler from seeing the same update.
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.PHOTO & ~filters.COMMAND,deposit_photo_handler), group=1)
-    app.add_handler(MessageHandler(filters.PHOTO & ~filters.COMMAND,proof_handler), group=2)
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.PHOTO & ~filters.COMMAND,proof_handler), group=2)
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND,deposit_text_handler), group=1)
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,wd_text_handler), group=2)
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,task_text_handler), group=3)
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,voucher_handler), group=4)
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,reject_reason_handler), group=5)
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND,wd_text_handler), group=2)
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND,task_text_handler), group=3)
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND,voucher_handler), group=4)
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND,reject_reason_handler), group=5)
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|🧾 RIWAYAT|🗂️ TUGAS SAYA|ℹ️ TENTANG|🏆 LEADERBOARD)$"), menu_router), group=6)
     app.job_queue.run_repeating(daily_join_check,interval=86400,first=60)
     app.add_error_handler(error_handler)
