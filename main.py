@@ -1,0 +1,489 @@
+import logging, re, os
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from telegram import (Update, ReplyKeyboardMarkup, KeyboardButton, InlineKeyboardMarkup,
+                      InlineKeyboardButton)
+from telegram.ext import (Application, CommandHandler, MessageHandler, CallbackQueryHandler,
+                          ConversationHandler, ContextTypes, filters)
+from telegram.error import TelegramError
+import config, database as db
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+log = logging.getLogger("ryzzcuan")
+
+MENU = [
+    ["⚡ AMBIL TUGAS", "💎 BUAT TUGAS"],
+    ["🎁 REDEEM", "💰 DOMPET"],
+    ["💳 DEPOSIT", "🌟 REFERRAL"],
+    ["🧾 RIWAYAT", "🗂️ TUGAS SAYA"],
+    ["ℹ️ TENTANG", "🏆 LEADERBOARD"],
+]
+def keyboard():
+    return ReplyKeyboardMarkup(MENU, resize_keyboard=True, one_time_keyboard=False)
+
+def rupiah(n): return "Rp " + f"{int(n):,}".replace(",", ".")
+def decor(title): return f"✦ ┌「{title}」┐ ✦"
+def locked():
+    return decor("🔒 AKUN TERKUNCI") + "\nKamu wajib join Group dan Channel dulu untuk mengaktifkan akun."
+
+def is_admin(uid): return uid in {config.ADMIN_ID, config.OWNER_ID} and uid != 0
+
+async def cek_join(context, user_id):
+    result = {"group": False, "channel": False}
+    for key, chat_id in (("group", config.GROUP_ID), ("channel", config.CHANNEL_ID)):
+        if not chat_id: continue
+        try:
+            member = await context.bot.get_chat_member(chat_id=chat_id, user_id=user_id)
+            result[key] = member.status not in ("left", "kicked")
+        except TelegramError as e:
+            log.warning("Gagal cek %s %s: %s", key, user_id, e)
+    return bool(result["group"] and result["channel"]), result
+
+def join_markup():
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("📢 Join Group", url=config.GROUP_LINK),
+         InlineKeyboardButton("📣 Join Channel", url=config.CHANNEL_LINK)],
+        [InlineKeyboardButton("✅ CEK SUDAH JOIN", callback_data="check_join")]
+    ])
+
+async def ensure_access(update, context, create=False):
+    user = update.effective_user
+    if create:
+        await db.create_user(user.id, user.username, user.first_name)
+    u = await db.get_user(user.id)
+    if u and u.get("is_banned"):
+        await update.effective_message.reply_text("⛔ Akun kamu dibatasi admin.")
+        return False
+    ok, _ = await cek_join(context, user.id)
+    if not ok:
+        await db.update_join_status(user.id, False)
+        await update.effective_message.reply_text(locked(), reply_markup=join_markup())
+        return False
+    await db.update_join_status(user.id, True)
+    return True
+
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    u = update.effective_user
+    ref = None
+    if context.args and context.args[0].startswith("ref_"):
+        try: ref = int(context.args[0][4:])
+        except ValueError: pass
+    await db.create_user(u.id, u.username, u.first_name, ref)
+    if not await ensure_access(update, context):
+        return
+    await update.message.reply_text(decor("💎 RYZZCUAN BOT") + "\nHalo! Siap cuan dari tugas? Pilih menu di bawah yaa ✨", reply_markup=keyboard())
+
+async def check_join_cb(update, context):
+    q = update.callback_query
+    await q.answer()
+    ok, _ = await cek_join(context, q.from_user.id)
+    if ok:
+        await db.update_join_status(q.from_user.id, True)
+        await q.message.reply_text("✅ Join berhasil diverifikasi! Akun kamu aktif.", reply_markup=keyboard())
+    else:
+        await q.message.reply_text(locked(), reply_markup=join_markup())
+
+async def menu_router(update, context):
+    if not await ensure_access(update, context): return
+    text = update.message.text
+    uid = update.effective_user.id
+    if text == "⚡ AMBIL TUGAS":
+        tasks = await db.get_active_tasks()
+        if not tasks:
+            await update.message.reply_text("Belum ada tugas aktif. Coba lagi nanti ya ✨", reply_markup=keyboard()); return
+        for t in tasks[:15]:
+            if int(t["owner_id"]) == uid: continue
+            msg = (decor("📌 TUGAS TERSEDIA") + f"\n**{t['title']}**\nPlatform: {t['platform']}\n"
+                   f"Harga: {rupiah(t['harga'])}\nKuota: {t['sisa_kuota']}\nCara: {t['cara']}\n"
+                   f"Bukti: {t['bukti_perlu']}\nLink: {t['link']}")
+            await update.message.reply_text(msg, parse_mode="Markdown",
+                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⚡ AMBIL", callback_data=f"take:{t['id']}")]]))
+    elif text == "💎 BUAT TUGAS":
+        context.user_data.clear()
+        await update.message.reply_text(decor("📝 BUAT TUGAS BARU") + "\n🌐 Pilih platform tujuan:\n💳 Bayar per slot: harga × slot + pajak 5%.",
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🎵 TikTok", callback_data="plat:TikTok"),
+            InlineKeyboardButton("📸 Instagram", callback_data="plat:Instagram")],
+            [InlineKeyboardButton("✈️ Telegram", callback_data="plat:Telegram"),
+            InlineKeyboardButton("💬 WhatsApp", callback_data="plat:WhatsApp")]]))
+    elif text == "💰 DOMPET":
+        saldo = await db.get_saldo(uid); u = await db.get_user(uid)
+        vouchers = await db.get_user_vouchers(uid)
+        txs = await db.get_user_transactions(uid, 10)
+        history = "\n".join(f"• {x['jenis']} {rupiah(x['jumlah'])} — {x['status']}" for x in txs) or "Belum ada transaksi."
+        await update.message.reply_text(f"{decor('💰 DOMPET')}\nSaldo: {rupiah(saldo)}\nTotal earning: {rupiah(u.get('total_earning',0))}\nVoucher aktif: {len(vouchers)}\n\nRiwayat:\n{history}\n\nMin tarik 10rb - Max 100rb per transaksi.",
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("💸 TARIK SALDO", callback_data="withdraw:start")]]))
+    elif text == "💳 DEPOSIT":
+        await deposit_menu(update, context)
+    elif text == "🎁 REDEEM":
+        await withdraw_start(update, context)
+    elif text == "🧾 RIWAYAT":
+        txs = await db.get_user_transactions(uid, 15)
+        lines = [f"{'🟡' if x['status'] in ('pending','menunggu_bukti') else '🟢' if x['status']=='approved' else '🔴'} {x['jenis']} {rupiah(x['jumlah'])} — {x['status']}" for x in txs]
+        await update.message.reply_text(decor("🧾 RIWAYAT") + "\n" + ("\n".join(lines) or "Belum ada transaksi."))
+    elif text == "🌟 REFERRAL":
+        stats = await db.referral_stats(uid)
+        me = await context.bot.get_me()
+        link = f"https://t.me/{me.username}?start=ref_{uid}"
+        await update.message.reply_text(f"{decor('🌟 REFERRAL')}\nDapat Rp {config.KOMISI_REFERRAL} per teman yang kamu undang dan sudah aktif.\nLink: {link}\nTotal diundang: {stats['total']}\nValid: {stats['valid']}\nPending: {stats['pending']}\nKomisi: {rupiah(stats['komisi'])}",
+            reply_markup=join_markup())
+    elif text == "🗂️ TUGAS SAYA":
+        tasks = await db.get_user_tasks(uid)
+        if not tasks: await update.message.reply_text("Kamu belum membuat tugas.")
+        for t in tasks:
+            await update.message.reply_text(f"{t['title']} | {t['status']} | sisa {t['sisa_kuota']}",
+                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("📥 LIHAT SUBMISSION", callback_data=f"subs:{t['id']}")]]))
+    elif text == "ℹ️ TENTANG":
+        await update.message.reply_text(decor("ℹ️ TENTANG") + "\nRyzzCuan adalah marketplace tugas. Advertiser membuat tugas, worker mengerjakan dan mengirim bukti. Pembayaran diverifikasi admin.\nKontak: " + config.CONTACT_ADMIN)
+    elif text == "🏆 LEADERBOARD":
+        await update.message.reply_text("Leaderboard mingguan akan ditampilkan setelah data earning tersedia.")
+    else:
+        await update.message.reply_text("Pilih menu yang tersedia ya.", reply_markup=keyboard())
+
+async def take_task(update, context):
+    q = update.callback_query; await q.answer()
+    if not await callback_access(q, context): return
+    tid = q.data.split(":",1)[1]
+    t = await db.get_task(tid)
+    if not t or t["status"] != "active" or t["sisa_kuota"] < 1:
+        await q.message.reply_text("Tugas sudah tidak tersedia."); return
+    if int(t["owner_id"]) == q.from_user.id:
+        await q.message.reply_text("Kamu nggak bisa ambil tugas buatan sendiri."); return
+    context.user_data["submission_task"] = tid
+    await q.message.reply_text("Kirim screenshot/foto bukti dan sertakan username atau keterangan di caption. Bukti akan diteruskan ke admin tugas.")
+    return
+
+async def callback_access(q, context):
+    ok, _ = await cek_join(context, q.from_user.id)
+    if not ok:
+        await db.update_join_status(q.from_user.id, False)
+        await q.message.reply_text(locked(), reply_markup=join_markup()); return False
+    await db.update_join_status(q.from_user.id, True)
+    return True
+
+async def proof_handler(update, context):
+    tid = context.user_data.get("submission_task")
+    if not tid: return
+    if not await ensure_access(update, context): return
+    if not update.message.photo:
+        await update.message.reply_text("Bukti wajib berupa foto/screenshot ya.")
+        return
+    photo = update.message.photo[-1].file_id
+    caption = update.message.caption or ""
+    try:
+        result = await db.create_submission(tid, update.effective_user.id, photo, caption)
+        context.user_data.pop("submission_task", None)
+        await update.message.reply_text("✅ Bukti tugas diterima dan dikirim untuk diperiksa.")
+        task = await db.get_task(tid)
+        owner = int(task["owner_id"])
+        kb = InlineKeyboardMarkup([[InlineKeyboardButton("✅ APPROVE", callback_data=f"review:approve:{result}"),
+                                    InlineKeyboardButton("❌ REJECT", callback_data=f"review:reject:{result}")]])
+        await context.bot.send_photo(owner, photo, caption=f"📥 SUBMISSION BARU\nTugas: {task['title']}\nWorker: @{update.effective_user.username or '-'} ({update.effective_user.id})\nBukti: {caption}", reply_markup=kb)
+    except Exception as e:
+        log.exception("submission failed")
+        await update.message.reply_text(f"Gagal mengirim bukti: {str(e)[:180]}")
+
+PLATFORM_TYPES = {
+    "TikTok": ["Follow","Like","Komen","Share","Nonton"],
+    "Instagram": ["Follow","Like","Komen","Save"],
+    "Telegram": ["Join Group/Channel","Join + Komen"],
+    "WhatsApp": ["Join Group","Chat","Save Nomor"],
+}
+async def platform_cb(update, context):
+    q=update.callback_query; await q.answer()
+    if not await callback_access(q, context): return
+    p=q.data.split(":",1)[1]; context.user_data["taskdraft"]={"platform":p}
+    opts=PLATFORM_TYPES[p]
+    rows_k=[[InlineKeyboardButton(x,callback_data=f"type:{x}") for x in opts[i:i+2]] for i in range(0,len(opts),2)]
+    await q.message.reply_text("Pilih jenis tugas:",reply_markup=InlineKeyboardMarkup(rows_k))
+
+async def type_cb(update, context):
+    q=update.callback_query; await q.answer()
+    if not await callback_access(q, context): return
+    context.user_data["taskdraft"]["jenis_tugas"]=q.data.split(":",1)[1]
+    context.user_data["task_state"]="link"
+    await q.message.reply_text("Kirim link tugas:")
+async def task_text_handler(update, context):
+    state=context.user_data.get("task_state")
+    if not state: return
+    d=context.user_data["taskdraft"]; value=update.message.text.strip()
+    if state=="link":
+        if not value.startswith(("https://","http://")):
+            await update.message.reply_text("Link harus diawali http:// atau https://"); return
+        d["link"]=value; context.user_data["task_state"]="title"; prompt="Kirim judul tugas:"
+    elif state=="title":
+        d["title"]=value[:120]; context.user_data["task_state"]="cara"; prompt="Jelaskan cara mengerjakan tugas:"
+    elif state=="cara":
+        d["cara"]=value[:1500]; context.user_data["task_state"]="bukti"; prompt="Jelaskan bukti yang harus dikirim:"
+    elif state=="bukti":
+        d["bukti_perlu"]=value[:500]; context.user_data["task_state"]="harga"; prompt="Kirim harga per slot (minimal Rp200):"
+    elif state=="harga":
+        try: n=int(value)
+        except: await update.message.reply_text("Masukkan angka saja."); return
+        if n<200: await update.message.reply_text("Harga minimal Rp200."); return
+        d["harga"]=n; context.user_data["task_state"]="kuota"; prompt="Kirim jumlah slot (minimal 4):"
+    elif state=="kuota":
+        try: n=int(value)
+        except: await update.message.reply_text("Masukkan angka saja."); return
+        if n<4: await update.message.reply_text("Minimal 4 slot."); return
+        d["kuota"]=n; d["sisa_kuota"]=n; d["owner_id"]=update.effective_user.id
+        d["total"]=d["harga"]*n
+        d["pajak"]=(d["total"]*config.FEE_PERSEN+99)//100
+        d["grand"]=d["total"]+d["pajak"]
+        context.user_data["task_state"]="confirm"
+        await update.message.reply_text(f"{decor('KONFIRMASI TUGAS')}\nHarga: {rupiah(d['harga'])}\nSlot: {n}\nSubtotal: {rupiah(d['total'])}\nPajak {config.FEE_PERSEN}%: {rupiah(d['pajak'])}\nTotal: {rupiah(d['grand'])}",
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ KONFIRMASI & BAYAR",callback_data="task:confirm"),InlineKeyboardButton("❌ BATAL",callback_data="task:cancel")]]))
+        return
+    await update.message.reply_text(prompt)
+
+async def task_confirm_cb(update, context):
+    q=update.callback_query; await q.answer()
+    if not await callback_access(q,context): return
+    if q.data=="task:cancel":
+        context.user_data.pop("taskdraft",None); context.user_data.pop("task_state",None)
+        await q.message.reply_text("Pembuatan tugas dibatalkan."); return
+    d=context.user_data.get("taskdraft")
+    if not d: await q.message.reply_text("Sesi pembuatan tugas kedaluwarsa."); return
+    try:
+        await db.kurang_saldo(q.from_user.id,d["grand"])
+        task=await db.create_task({k:d[k] for k in ("owner_id","platform","jenis_tugas","title","link","cara","bukti_perlu","harga","kuota","sisa_kuota")})
+        await db.create_transaction(q.from_user.id,"fee",d["pajak"],"approved",f"Pajak pembuatan tugas {task['id']}")
+        await db.create_transaction(q.from_user.id,"task_payment",d["total"],"approved",f"Pembayaran tugas {task['id']}")
+        context.user_data.clear()
+        await q.message.reply_text("✅ Tugas berhasil dibuat dan saldo dipotong.")
+    except Exception as e:
+        log.exception("task payment")
+        await q.message.reply_text(f"Gagal membuat tugas: {str(e)[:180]}. Cek saldo dan coba lagi.")
+
+async def deposit_menu(update, context):
+    await update.message.reply_text(decor("💳 DEPOSIT")+"\nPilih nominal deposit:",reply_markup=InlineKeyboardMarkup([
+        [InlineKeyboardButton("1rb",callback_data="dep:1000"),InlineKeyboardButton("5rb",callback_data="dep:5000")],
+        [InlineKeyboardButton("10rb",callback_data="dep:10000"),InlineKeyboardButton("20rb",callback_data="dep:20000")],
+        [InlineKeyboardButton("50rb",callback_data="dep:50000"),InlineKeyboardButton("100rb",callback_data="dep:100000")],
+        [InlineKeyboardButton("Nominal lain",callback_data="dep:other")]]))
+async def deposit_cb(update, context):
+    q=update.callback_query; await q.answer()
+    if not await callback_access(q,context): return
+    val=q.data.split(":")[1]
+    if val=="other":
+        context.user_data["deposit_state"]="amount"; await q.message.reply_text("Kirim nominal deposit (1000–100000):"); return
+    await create_deposit(q,context,int(val))
+async def create_deposit(q,context,amount):
+    if amount<config.MIN_DEPOSIT or amount>config.MAX_DEPOSIT:
+        await q.message.reply_text("Nominal deposit harus Rp1.000–Rp100.000."); return
+    pending=await db.get_pending_deposits()
+    if any(int(x["user_id"])==q.from_user.id for x in pending):
+        await q.message.reply_text("Kamu masih punya deposit yang menunggu proses."); return
+    tx=await db.create_transaction(q.from_user.id,"deposit",amount,"menunggu_bukti")
+    await q.message.reply_text(f"Silahkan transfer {rupiah(amount)} ke QRIS berikut. Setelah transfer, kirim foto bukti transfer ke sini.\nDANA: {config.OWNER_DANA_NUMBER or '-'}\nNominal harus persis.")
+    try:
+        if os.path.isfile(config.OWNER_QRIS_PHOTO): await q.message.reply_photo(open(config.OWNER_QRIS_PHOTO,"rb"),caption=f"QRIS RyzzCuan — {rupiah(amount)}")
+        else: await q.message.reply_text("QRIS belum dikonfigurasi. Hubungi admin.")
+    except Exception: log.exception("QRIS send")
+    context.user_data["deposit_tx"]=tx["id"]; context.user_data["deposit_state"]="photo"
+
+async def deposit_text_handler(update,context):
+    if context.user_data.get("deposit_state")!="amount": return
+    try: amount=int(update.message.text)
+    except: await update.message.reply_text("Masukkan nominal berupa angka."); return
+    if amount<config.MIN_DEPOSIT: await update.message.reply_text("Minimal deposit Rp 1.000"); return
+    if amount>config.MAX_DEPOSIT: await update.message.reply_text("Maksimal Rp 100.000 per transaksi."); return
+    class Q: pass
+    q=Q(); q.from_user=update.effective_user; q.message=update.message
+    await create_deposit(q,context,amount)
+
+async def deposit_photo_handler(update,context):
+    txid=context.user_data.get("deposit_tx")
+    if not txid or not update.message.photo: return
+    photo=update.message.photo[-1].file_id
+    await db._run(lambda: db._db.table("transactions").update({"bukti_foto":photo,"status":"pending"}).eq("id",txid).execute())
+    context.user_data.pop("deposit_state",None); context.user_data.pop("deposit_tx",None)
+    await update.message.reply_text("Bukti diterima, menunggu verifikasi admin 1-5 menit.")
+    u=update.effective_user
+    await context.bot.send_photo(config.OWNER_ID,photo,caption=f"🔔 DEPOSIT BARU\nUser: @{u.username or '-'} (ID: {u.id})\nNominal: {rupiah((await db.get_transaction(txid))['jumlah'])}\nID: {txid}",
+        reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ APPROVE",callback_data=f"deposit:ok:{txid}"),InlineKeyboardButton("❌ TOLAK",callback_data=f"deposit:no:{txid}")]]))
+
+async def withdraw_start(update,context):
+    saldo=await db.get_saldo(update.effective_user.id)
+    context.user_data["wd_state"]="amount"
+    await update.effective_message.reply_text(f"Saldo kamu: {rupiah(saldo)}. Minimal tarik Rp10.000, maksimal Rp100.000.\nPilih nominal:",reply_markup=InlineKeyboardMarkup([
+        [InlineKeyboardButton("10rb",callback_data="wd:10000"),InlineKeyboardButton("20rb",callback_data="wd:20000")],
+        [InlineKeyboardButton("50rb",callback_data="wd:50000"),InlineKeyboardButton("100rb",callback_data="wd:100000")],
+        [InlineKeyboardButton("Semua Saldo",callback_data="wd:all"),InlineKeyboardButton("Nominal Lain",callback_data="wd:other")]]))
+async def wd_cb(update,context):
+    q=update.callback_query; await q.answer()
+    if not await callback_access(q,context): return
+    v=q.data.split(":")[1]; saldo=await db.get_saldo(q.from_user.id)
+    if v=="other": context.user_data["wd_state"]="amount_text"; await q.message.reply_text("Kirim nominal penarikan:"); return
+    if v=="all": amount=min(saldo,config.MAX_WITHDRAW)
+    else: amount=int(v)
+    await wd_amount(q.message,context,q.from_user.id,amount)
+async def wd_amount(message,context,uid,amount):
+    saldo=await db.get_saldo(uid)
+    if amount<config.MIN_WITHDRAW:
+        await message.reply_text(f"Minimal penarikan Rp 10.000. Saldo kamu {rupiah(saldo)}."); return
+    if amount>config.MAX_WITHDRAW:
+        await message.reply_text("Maksimal penarikan Rp 100.000 per transaksi. Kalau mau tarik lebih, tarik 2x."); return
+    if amount>saldo: await message.reply_text("Saldo tidak cukup."); return
+    context.user_data["wd_amount"]=amount; context.user_data["wd_state"]="number"
+    await message.reply_text("Kirim nomor DANA kamu (contoh: 081234567890).")
+async def wd_text_handler(update,context):
+    state=context.user_data.get("wd_state")
+    if state not in ("amount_text","number"): return
+    if state=="amount_text":
+        try: amount=int(update.message.text)
+        except: await update.message.reply_text("Masukkan angka saja."); return
+        await wd_amount(update.message,context,update.effective_user.id,amount); return
+    number=re.sub(r"\s+","",update.message.text)
+    if not re.fullmatch(r"08\d{8,11}",number):
+        await update.message.reply_text("Nomor DANA tidak valid. Harus diawali 08 dan panjang 10–13 digit."); return
+    context.user_data["wd_number"]=number; context.user_data["wd_state"]="confirm"
+    await update.message.reply_text(f"Kamu mau tarik {rupiah(context.user_data['wd_amount'])} ke DANA {number}. Benar?",
+        reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ YA, TARIK",callback_data="wd:confirm"),InlineKeyboardButton("❌ BATAL",callback_data="wd:cancel")]]))
+async def wd_confirm_cb(update,context):
+    q=update.callback_query; await q.answer()
+    if q.data=="wd:cancel":
+        context.user_data.clear(); await q.message.reply_text("Penarikan dibatalkan."); return
+    amount=context.user_data.get("wd_amount"); number=context.user_data.get("wd_number")
+    if not amount or not number: await q.message.reply_text("Sesi penarikan berakhir, ulangi dari menu."); return
+    try:
+        tx=await db.create_withdraw(q.from_user.id,amount,number)
+        saldo=await db.get_saldo(q.from_user.id)
+        await q.message.reply_text(f"✅ Pengajuan penarikan {rupiah(amount)} ke DANA {number} berhasil dikirim. Menunggu admin TF 1x24 jam. Saldo kamu sekarang {rupiah(saldo)}.")
+        await context.bot.send_message(config.OWNER_ID,f"🔔 PENARIKAN BARU\nUser: @{q.from_user.username or '-'} (ID: {q.from_user.id})\nNominal: {rupiah(amount)}\nDANA: {number}\nID: {tx}",
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ SUDAH TF",callback_data=f"withdraw:ok:{tx}"),InlineKeyboardButton("❌ TOLAK",callback_data=f"withdraw:no:{tx}")]]))
+    except Exception as e: await q.message.reply_text(f"Pengajuan gagal: {str(e)[:160]}")
+    context.user_data.clear()
+
+async def review_cb(update,context):
+    q=update.callback_query; await q.answer()
+    parts=q.data.split(":"); action,sid=parts[1],parts[2]
+    sub=await db.get_submission(sid)
+    if not sub: await q.message.reply_text("Submission tidak ditemukan."); return
+    task=await db.get_task(sub["task_id"])
+    if q.from_user.id not in (config.OWNER_ID,config.ADMIN_ID,int(task["owner_id"])):
+        await q.answer("Khusus pemilik tugas/admin.",show_alert=True); return
+    if action=="reject":
+        context.user_data["reject_submission"]=sid
+        await q.message.reply_text("Kirim alasan penolakan sebagai pesan berikutnya.")
+        return
+    try:
+        await db.update_submission_status(sid,"approved")
+        await context.bot.send_message(sub["user_id"],"✅ Bukti tugas kamu disetujui! Saldo sudah ditambahkan.")
+        await q.edit_message_reply_markup(None)
+    except Exception as e: await q.message.reply_text(f"Gagal approve: {str(e)[:150]}")
+
+async def reject_reason_handler(update,context):
+    sid=context.user_data.pop("reject_submission",None)
+    if not sid: return
+    reason=update.message.text[:500]
+    sub=await db.get_submission(sid)
+    await db.update_submission_status(sid,"rejected",reason)
+    await context.bot.send_message(sub["user_id"],f"❌ Bukti ditolak. Alasan: {reason}. Kamu dapat mengirim ulang sesuai instruksi tugas jika masih diizinkan.")
+    await update.message.reply_text("Submission ditolak.")
+
+async def subs_cb(update,context):
+    q=update.callback_query; await q.answer()
+    tid=q.data.split(":",1)[1]; t=await db.get_task(tid)
+    if not t or (q.from_user.id!=int(t["owner_id"]) and not is_admin(q.from_user.id)): return
+    subs=await db.get_task_submissions(tid)
+    if not subs: await q.message.reply_text("Belum ada submission pending."); return
+    for s in subs:
+        await q.message.reply_text(f"Submission {s['id']}\nWorker: {s['user_id']}\n{ s.get('bukti_text') or ''}",
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ APPROVE",callback_data=f"review:approve:{s['id']}"),InlineKeyboardButton("❌ REJECT",callback_data=f"review:reject:{s['id']}")]]))
+
+async def transaction_cb(update,context):
+    q=update.callback_query; await q.answer()
+    if not is_admin(q.from_user.id): await q.answer("Khusus admin.",show_alert=True); return
+    kind,action,txid=q.data.split(":")
+    tx=await db.get_transaction(txid)
+    if not tx: await q.message.reply_text("Transaksi tidak ditemukan."); return
+    uid=int(tx["user_id"]); amount=int(tx["jumlah"])
+    try:
+        if kind=="deposit":
+            if action=="ok":
+                await db.approve_deposit(txid); await context.bot.send_message(uid,f"✅ Deposit berhasil! Saldo kamu sekarang {rupiah(await db.get_saldo(uid))}.")
+            else:
+                await db.reject_deposit(txid); await context.bot.send_message(uid,"❌ Bukti deposit ditolak. Pastikan foto jelas dan nominal sesuai.")
+        elif kind=="withdraw":
+            if action=="ok":
+                await db.approve_withdraw(txid); await context.bot.send_message(uid,f"✅ Penarikan {rupiah(amount)} ke DANA {tx['nomor_dana']} berhasil! Cek DANA kamu. Terima kasih sudah pakai RyzzCuan Bot.")
+            else:
+                await db.reject_withdraw(txid,"Ditolak oleh admin"); await context.bot.send_message(uid,f"❌ Penarikan {rupiah(amount)} ditolak. Saldo {rupiah(amount)} sudah dikembalikan.")
+        await q.edit_message_reply_markup(None)
+        await q.message.reply_text("✅ Sudah diproses.")
+    except Exception as e:
+        log.exception("transaction review")
+        await q.message.reply_text(f"Gagal memproses: {str(e)[:160]}")
+
+async def admin_cmd(update,context):
+    if not is_admin(update.effective_user.id): return
+    s=await db.admin_stats()
+    await update.message.reply_text(f"{decor('ADMIN PANEL')}\nUser: {s['users']}\nTugas aktif: {s['tasks']}\nDeposit pending: {s['deposits']}\nWithdraw pending: {s['withdraws']}\nProfit fee: {rupiah(s['profit'])}")
+
+async def buatvoucher_cmd(update,context):
+    if not is_admin(update.effective_user.id): return
+    if len(context.args)!=4:
+        await update.message.reply_text("/buatvoucher KODE NOMINAL MAX_PAKAI EXPIRED_ISO\nContoh: /buatvoucher HEMAT50 5000 20 2027-12-31T23:59:00+07:00"); return
+    try:
+        await db.create_voucher(context.args[0],int(context.args[1]),int(context.args[2]),context.args[3],update.effective_user.id)
+        await update.message.reply_text("✅ Voucher dibuat.")
+    except Exception as e: await update.message.reply_text(f"Gagal: {str(e)[:160]}")
+
+async def voucher_start(update,context):
+    if not await ensure_access(update,context): return
+    context.user_data["voucher_wait"]=True
+    await update.message.reply_text("Voucher aktif Anda: belum ada\nKirim kode voucher Anda sekarang. Pilih menu lain untuk membatalkan.")
+
+async def voucher_handler(update,context):
+    if not context.user_data.pop("voucher_wait",False): return
+    try:
+        await db.claim_voucher(update.effective_user.id,update.message.text.strip())
+        await update.message.reply_text("🎉 Voucher berhasil diklaim dan tersimpan di dompet.")
+    except Exception as e: await update.message.reply_text(f"Kode voucher tidak dapat digunakan: {str(e)[:150]}")
+
+async def daily_join_check(context):
+    try:
+        users=await db._run(lambda: db._db.table("users").select("id,username,is_verified_join").eq("is_verified_join",True).execute().data or [])
+        for u in users:
+            ok,_=await cek_join(context,u["id"])
+            if not ok:
+                await db.update_join_status(u["id"],False)
+                await context.bot.send_message(u["id"],"⚠️ Kamu keluar dari grup/channel, akun dikunci sampai join lagi.",reply_markup=join_markup())
+    except Exception: log.exception("daily join check")
+
+async def error_handler(update,context):
+    log.exception("Unhandled bot error",exc_info=context.error)
+
+def main():
+    app=Application.builder().token(config.BOT_TOKEN).build()
+    app.add_handler(CommandHandler("start",start))
+    app.add_handler(CommandHandler("admin",admin_cmd))
+    app.add_handler(CommandHandler("buatvoucher",buatvoucher_cmd))
+    app.add_handler(CallbackQueryHandler(check_join_cb,pattern="^check_join$"))
+    app.add_handler(CallbackQueryHandler(take_task,pattern="^take:"))
+    app.add_handler(CallbackQueryHandler(platform_cb,pattern="^plat:"))
+    app.add_handler(CallbackQueryHandler(type_cb,pattern="^type:"))
+    app.add_handler(CallbackQueryHandler(task_confirm_cb,pattern="^task:"))
+    app.add_handler(CallbackQueryHandler(deposit_cb,pattern="^dep:"))
+    app.add_handler(CallbackQueryHandler(wd_cb,pattern="^wd:(?!confirm|cancel)"))
+    app.add_handler(CallbackQueryHandler(wd_confirm_cb,pattern="^wd:(confirm|cancel)$"))
+    app.add_handler(CallbackQueryHandler(review_cb,pattern="^review:"))
+    app.add_handler(CallbackQueryHandler(subs_cb,pattern="^subs:"))
+    app.add_handler(CallbackQueryHandler(transaction_cb,pattern="^(deposit|withdraw):"))
+    app.add_handler(CommandHandler("voucher",voucher_start))
+    # Separate handler groups let a handler decline an unrelated message without
+    # preventing the next workflow/menu handler from seeing the same update.
+    app.add_handler(MessageHandler(filters.PHOTO & ~filters.COMMAND,deposit_photo_handler), group=1)
+    app.add_handler(MessageHandler(filters.PHOTO & ~filters.COMMAND,proof_handler), group=2)
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,deposit_text_handler), group=1)
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,wd_text_handler), group=2)
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,task_text_handler), group=3)
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,voucher_handler), group=4)
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,reject_reason_handler), group=5)
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,menu_router), group=6)
+    app.job_queue.run_repeating(daily_join_check,interval=86400,first=60)
+    app.add_error_handler(error_handler)
+    log.info("RyzzCuan Bot starting")
+    app.run_polling(allowed_updates=Update.ALL_TYPES)
+
+if __name__=="__main__": main()
