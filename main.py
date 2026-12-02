@@ -1141,8 +1141,8 @@ async def deposit_photo_handler(update, context):
         raise RuntimeError(f"Transaksi deposit {txid} tidak ditemukan.")
     saldo_masuk = int(current_tx.get("jumlah") or 0)
     metadata = current_tx.get("keterangan") or ""
-    nominal_match = re.search(r"(?:^|\\|)NOMINAL:(\\d+)", metadata)
-    bonus_match = re.search(r"(?:^|\\|)BONUS:(\\d+)", metadata)
+    nominal_match = re.search(r"(?:^|\|)NOMINAL:(\d+)", metadata)
+    bonus_match = re.search(r"(?:^|\|)BONUS:(\d+)", metadata)
     amount = int(nominal_match.group(1)) if nominal_match else saldo_masuk
     bonus = int(bonus_match.group(1)) if bonus_match else 0
     kb = InlineKeyboardMarkup([[
@@ -1378,8 +1378,8 @@ async def transaction_cb(update,context):
     try:
         if kind=="deposit":
             metadata = tx.get("keterangan") or ""
-            nominal_match = re.search(r"(?:^|\\|)NOMINAL:(\\d+)", metadata)
-            bonus_match = re.search(r"(?:^|\\|)BONUS:(\\d+)", metadata)
+            nominal_match = re.search(r"(?:^|\|)NOMINAL:(\d+)", metadata)
+            bonus_match = re.search(r"(?:^|\|)BONUS:(\d+)", metadata)
             saldo_masuk = amount
             nominal = int(nominal_match.group(1)) if nominal_match else amount
             bonus = int(bonus_match.group(1)) if bonus_match else 0
