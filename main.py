@@ -125,6 +125,8 @@ async def activate_referral_and_notify(context, user_id):
     referral = await db.get_referral(user_id)
     if not referral or referral.get("status") != "pending":
         return
+    # Pastikan nilai komisi pada record pending sudah Rp1.500 sebelum RPC membayarnya.
+    await db.set_pending_referral_commission(user_id, config.KOMISI_REFERRAL)
     await db.complete_referral_if_eligible(user_id)
     updated = await db.get_referral(user_id)
     if not updated or updated.get("status") != "paid":
