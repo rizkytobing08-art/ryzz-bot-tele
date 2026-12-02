@@ -999,15 +999,36 @@ async def create_deposit(q,context,amount):
             "Hubungi @ryzzoffc jika transaksi itu sudah dibatalkan."
         )
         return
-    # Bersihkan QRIS lama yang belum dibayar, termasuk transaksi yatim akibat sesi bot terputus.
-    stale = await db.get_unpaid_deposits_for_user(q.from_user.id)
-    for old_tx in stale:
-        if old_tx.get("qris_message_id"):
+    # Pertahankan QRIS aktif. Hanya hapus transaksi yang sudah melewati masa berlaku 15 menit.
+    unpaid = await db.get_unpaid_deposits_for_user(q.from_user.id)
+    now_utc = datetime.now(timezone.utc)
+    for old_tx in unpaid:
+        created_raw = old_tx.get("created_at")
+        expired = False
+        if created_raw:
             try:
-                await context.bot.delete_message(q.from_user.id, int(old_tx["qris_message_id"]))
-            except TelegramError:
-                pass
-        await db.delete_transaction(old_tx["id"])
+                created_at = datetime.fromisoformat(str(created_raw).replace("Z", "+00:00"))
+                if created_at.tzinfo is None:
+                    created_at = created_at.replace(tzinfo=timezone.utc)
+                expired = (now_utc - created_at).total_seconds() >= 15 * 60
+            except (TypeError, ValueError):
+                expired = False
+        if expired:
+            if old_tx.get("qris_message_id"):
+                try:
+                    await context.bot.delete_message(q.from_user.id, int(old_tx["qris_message_id"]))
+                except TelegramError:
+                    pass
+            await db.delete_transaction(old_tx["id"])
+            continue
+        context.user_data["deposit_tx"] = old_tx["id"]
+        context.user_data["deposit_state"] = "awaiting_payment"
+        await q.message.reply_text(
+            "✦ Kamu masih memiliki QRIS deposit yang aktif.\n"
+            "Selesaikan pembayaran pada QRIS sebelumnya atau tekan BATALKAN.\n"
+            "Kamu bisa membuat deposit baru setelah QRIS dibatalkan atau masa berlaku 15 menit habis."
+        )
+        return
     # Kode pendek 8 digit disimpan pada transaksi agar tetap sama saat dipakai ulang.
     deposit_code = f"{random.randint(0, 99999999):08d}"
     tx=await db.create_transaction(
