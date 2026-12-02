@@ -48,7 +48,7 @@ OWNER_DANA_NUMBER = os.getenv("OWNER_DANA_NUMBER", "")
 
 # Pengaturan transaksi
 FEE_PERSEN = int(os.getenv("FEE_PERSEN", "5"))
-MIN_WITHDRAW = int(os.getenv("MIN_WITHDRAW", "15000"))
+MIN_WITHDRAW = max(15000, int(os.getenv("MIN_WITHDRAW", "15000")))
 MAX_WITHDRAW = int(os.getenv("MAX_WITHDRAW", "100000"))
 MIN_DEPOSIT = int(os.getenv("MIN_DEPOSIT", "1000"))
 MAX_DEPOSIT = int(os.getenv("MAX_DEPOSIT", "100000"))
