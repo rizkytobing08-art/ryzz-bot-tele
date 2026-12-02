@@ -13,7 +13,7 @@ log = logging.getLogger("ryzzcuan")
 
 MENU = [
     ["⚡ AMBIL TUGAS", "💎 BUAT TUGAS"],
-    ["🎟️ KODE PENUKARAN", "💰 DOMPET"],
+    ["🎁 REDEEM", "💰 DOMPET"],
     ["💳 DEPOSIT", "🌟 REFERRAL"],
     ["🧾 RIWAYAT", "🗂️ TUGAS SAYA"],
     ["ℹ️ TENTANG", "🏆 LEADERBOARD"],
@@ -71,7 +71,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await db.create_user(u.id, u.username, u.first_name, ref)
     if not await ensure_access(update, context):
         return
-    await update.message.reply_text(decor("💎 RYZZCUAN BOT") + "\nHalo! Selamat datang di RyzzCuan Bot. Gunakan tombol menu kapan saja.", reply_markup=keyboard())
+    await update.message.reply_text(decor("💎 RYZZCUAN BOT") + "\nHalo! Siap cuan dari tugas? Pilih menu di bawah yaa ✨", reply_markup=keyboard())
 
 async def check_join_cb(update, context):
     q = update.callback_query
@@ -111,12 +111,11 @@ async def menu_router(update, context):
         txs = await db.get_user_transactions(uid, 10)
         history = "\n".join(f"• {x['jenis']} {rupiah(x['jumlah'])} — {x['status']}" for x in txs) or "Belum ada transaksi."
         await update.message.reply_text(f"{decor('💰 DOMPET')}\nSaldo: {rupiah(saldo)}\nTotal earning: {rupiah(u.get('total_earning',0))}\nVoucher aktif: {len(vouchers)}\n\nRiwayat:\n{history}\n\nMin tarik 10rb - Max 100rb per transaksi.",
-            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("💸 TARIK SALDO", callback_data="wd:start")]]))
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("💸 TARIK SALDO", callback_data="withdraw:start")]]))
     elif text == "💳 DEPOSIT":
         await deposit_menu(update, context)
-    elif text == "🎟️ KODE PENUKARAN":
-        context.user_data["redeem_wait"] = True
-        await update.message.reply_text("Kirim kode penukaran mingguan yang kamu punya.")
+    elif text == "🎁 REDEEM":
+        await withdraw_start(update, context)
     elif text == "🧾 RIWAYAT":
         txs = await db.get_user_transactions(uid, 15)
         lines = [f"{'🟡' if x['status'] in ('pending','menunggu_bukti') else '🟢' if x['status']=='approved' else '🔴'} {x['jenis']} {rupiah(x['jumlah'])} — {x['status']}" for x in txs]
@@ -138,7 +137,7 @@ async def menu_router(update, context):
     elif text == "🏆 LEADERBOARD":
         await update.message.reply_text("Leaderboard mingguan akan ditampilkan setelah data earning tersedia.")
     else:
-        return
+        await update.message.reply_text("Pilih menu yang tersedia ya.", reply_markup=keyboard())
 
 async def take_task(update, context):
     q = update.callback_query; await q.answer()
@@ -192,7 +191,7 @@ PLATFORM_TYPES = {
 async def platform_cb(update, context):
     q=update.callback_query; await q.answer()
     if not await callback_access(q, context): return
-    p=q.data.split(":",1)[1]; context.user_data["taskdraft"]={"platform":p, "free_task": is_admin(q.from_user.id)}
+    p=q.data.split(":",1)[1]; context.user_data["taskdraft"]={"platform":p}
     opts=PLATFORM_TYPES[p]
     rows_k=[[InlineKeyboardButton(x,callback_data=f"type:{x}") for x in opts[i:i+2]] for i in range(0,len(opts),2)]
     await q.message.reply_text("Pilih jenis tugas:",reply_markup=InlineKeyboardMarkup(rows_k))
@@ -204,56 +203,102 @@ async def type_cb(update, context):
     context.user_data["task_state"]="link"
     await q.message.reply_text("Kirim link tugas:")
 async def task_text_handler(update, context):
-    state=context.user_data.get("task_state")
-    if not state: return
-    d=context.user_data["taskdraft"]; value=update.message.text.strip()
-    if state=="link":
-        if not value.startswith(("https://","http://")):
-            await update.message.reply_text("Link harus diawali http:// atau https://"); return
-        d["link"]=value; context.user_data["task_state"]="title"; prompt="Kirim judul tugas:"
-    elif state=="title":
-        d["title"]=value[:120]; context.user_data["task_state"]="cara"; prompt="Jelaskan cara mengerjakan tugas:"
-    elif state=="cara":
-        d["cara"]=value[:1500]; context.user_data["task_state"]="bukti"; prompt="Jelaskan bukti yang harus dikirim:"
-    elif state=="bukti":
-        d["bukti_perlu"]=value[:500]; context.user_data["task_state"]="harga"; prompt="Kirim harga per slot (minimal Rp200):"
-    elif state=="harga":
-        try: n=int(value)
-        except: await update.message.reply_text("Masukkan angka saja."); return
-        if n<200: await update.message.reply_text("Harga minimal Rp200."); return
-        d["harga"]=n; context.user_data["task_state"]="kuota"; prompt="Kirim jumlah slot (minimal 4):"
-    elif state=="kuota":
-        try: n=int(value)
-        except: await update.message.reply_text("Masukkan angka saja."); return
-        if n<4: await update.message.reply_text("Minimal 4 slot."); return
-        d["kuota"]=n; d["sisa_kuota"]=n; d["owner_id"]=update.effective_user.id
-        d["total"]=d["harga"]*n
-        d["pajak"]=(d["total"]*config.FEE_PERSEN+99)//100
-        d["grand"]=d["total"]+d["pajak"]
-        context.user_data["task_state"]="confirm"
-        await update.message.reply_text(f"{decor('KONFIRMASI TUGAS')}\nHarga: {rupiah(d['harga'])}\nSlot: {n}\nSubtotal: {rupiah(d['total'])}\nPajak {config.FEE_PERSEN}%: {rupiah(d['pajak'])}\nTotal: {rupiah(d['grand'])}",
-            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ KONFIRMASI & BAYAR",callback_data="task:confirm"),InlineKeyboardButton("❌ BATAL",callback_data="task:cancel")]]))
+    state = context.user_data.get("task_state")
+    if not state:
+        return
+    d = context.user_data.get("taskdraft")
+    if not d:
+        context.user_data.pop("task_state", None)
+        return
+    value = (update.message.text or "").strip()
+    if state == "link":
+        if not re.match(r"^https?://\S+$", value, re.I):
+            await update.message.reply_text("Link tidak valid. Kirim link yang diawali https:// atau http://")
+            return
+        d["link"] = value
+        d["title"] = f"Tugas {d['platform']} - {d['jenis_tugas']}"
+        d["cara"] = (
+            f"Buka link tugas: {value}\n"
+            f"Lakukan aktivitas {d['jenis_tugas']} pada platform {d['platform']}.\n"
+            "Pastikan aktivitas selesai dan sesuai instruksi. Jangan mengirim bukti palsu."
+        )
+        d["bukti_perlu"] = "Kirim screenshot asli yang memperlihatkan aktivitas selesai. Pastikan username/akun dan hasil tugas terlihat jelas."
+        context.user_data["task_state"] = "harga"
+        prompt = "Link diterima. Judul, instruksi, dan syarat bukti dibuat otomatis.\nKirim harga hadiah per slot (minimal Rp200):"
+    elif state == "harga":
+        try:
+            n = int(value)
+        except ValueError:
+            await update.message.reply_text("Masukkan angka saja.")
+            return
+        if n < 200:
+            await update.message.reply_text("Harga minimal Rp200.")
+            return
+        d["harga"] = n
+        context.user_data["task_state"] = "kuota"
+        prompt = "Kirim jumlah slot (minimal 4):"
+    elif state == "kuota":
+        try:
+            n = int(value)
+        except ValueError:
+            await update.message.reply_text("Masukkan angka saja.")
+            return
+        if n < 4:
+            await update.message.reply_text("Minimal 4 slot.")
+            return
+        d["kuota"] = n
+        d["sisa_kuota"] = n
+        d["owner_id"] = update.effective_user.id
+        d["total"] = d["harga"] * n
+        d["pajak"] = (d["total"] * config.FEE_PERSEN + 99) // 100
+        d["free_task"] = bool(is_admin(update.effective_user.id))
+        d["grand"] = 0 if d["free_task"] else d["total"] + d["pajak"]
+        context.user_data["task_state"] = "confirm"
+        if d["free_task"]:
+            cost_text = "Biaya advertiser: GRATIS (khusus admin/owner). Hadiah worker tetap akan dikreditkan oleh sistem."
+        else:
+            cost_text = f"Subtotal hadiah: {rupiah(d['total'])}\nPajak {config.FEE_PERSEN}%: {rupiah(d['pajak'])}\nTotal bayar: {rupiah(d['grand'])}"
+        await update.message.reply_text(
+            f"{decor('KONFIRMASI TUGAS')}\nJudul: {d['title']}\nHarga per slot: {rupiah(d['harga'])}\nSlot: {n}\n{cost_text}\n\nTugas aktif tidak boleh dibatalkan sepihak. Bukti palsu dapat menyebabkan akun dibatasi.",
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("KONFIRMASI", callback_data="task:confirm"), InlineKeyboardButton("BATAL", callback_data="task:cancel")]])
+        )
+        return
+    else:
         return
     await update.message.reply_text(prompt)
 
+
 async def task_confirm_cb(update, context):
-    q=update.callback_query; await q.answer()
-    if not await callback_access(q,context): return
-    if q.data=="task:cancel":
-        context.user_data.pop("taskdraft",None); context.user_data.pop("task_state",None)
-        await q.message.reply_text("Pembuatan tugas dibatalkan."); return
-    d=context.user_data.get("taskdraft")
-    if not d: await q.message.reply_text("Sesi pembuatan tugas kedaluwarsa."); return
+    q = update.callback_query
+    await q.answer()
+    if not await callback_access(q, context):
+        return
+    if q.data == "task:cancel":
+        context.user_data.pop("taskdraft", None)
+        context.user_data.pop("task_state", None)
+        await q.message.reply_text("Draft tugas dibatalkan.")
+        return
+    d = context.user_data.get("taskdraft")
+    if not d:
+        await q.message.reply_text("Sesi pembuatan tugas kedaluwarsa.")
+        return
     try:
-        await db.kurang_saldo(q.from_user.id,d["grand"])
-        task=await db.create_task({k:d[k] for k in ("owner_id","platform","jenis_tugas","title","link","cara","bukti_perlu","harga","kuota","sisa_kuota")})
-        await db.create_transaction(q.from_user.id,"fee",d["pajak"],"approved",f"Pajak pembuatan tugas {task['id']}")
-        await db.create_transaction(q.from_user.id,"task_payment",d["total"],"approved",f"Pembayaran tugas {task['id']}")
-        context.user_data.clear()
-        await q.message.reply_text("✅ Tugas berhasil dibuat dan saldo dipotong.")
+        free_task = bool(is_admin(q.from_user.id))
+        if not free_task:
+            await db.kurang_saldo(q.from_user.id, d["grand"])
+        payload = {k: d[k] for k in ("owner_id", "platform", "jenis_tugas", "title", "link", "cara", "bukti_perlu", "harga", "kuota", "sisa_kuota")}
+        payload["is_free"] = free_task
+        task = await db.create_task(payload)
+        if not free_task:
+            await db.create_transaction(q.from_user.id, "fee", d["pajak"], "approved", f"Pajak pembuatan tugas {task['id']}")
+            await db.create_transaction(q.from_user.id, "task_payment", d["total"], "approved", f"Pembayaran tugas {task['id']}")
+        context.user_data.pop("taskdraft", None)
+        context.user_data.pop("task_state", None)
+        await q.message.reply_text("Tugas admin berhasil dibuat tanpa tagihan advertiser." if free_task else "Tugas berhasil dibuat dan saldo dipotong.")
     except Exception as e:
         log.exception("task payment")
-        await q.message.reply_text(f"Gagal membuat tugas: {str(e)[:180]}. Cek saldo dan coba lagi.")
+        await q.message.reply_text(f"Gagal membuat tugas: {str(e)[:180]}. Periksa saldo dan coba lagi.")
+
 
 async def deposit_menu(update, context):
     await update.message.reply_text(decor("💳 DEPOSIT")+"\nPilih nominal deposit:",reply_markup=InlineKeyboardMarkup([
@@ -303,57 +348,124 @@ async def deposit_photo_handler(update,context):
     await context.bot.send_photo(config.OWNER_ID,photo,caption=f"🔔 DEPOSIT BARU\nUser: @{u.username or '-'} (ID: {u.id})\nNominal: {rupiah((await db.get_transaction(txid))['jumlah'])}\nID: {txid}",
         reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ APPROVE",callback_data=f"deposit:ok:{txid}"),InlineKeyboardButton("❌ TOLAK",callback_data=f"deposit:no:{txid}")]]))
 
-async def withdraw_start(update,context):
-    saldo=await db.get_saldo(update.effective_user.id)
-    context.user_data["wd_state"]="amount"
-    await update.effective_message.reply_text(f"Saldo kamu: {rupiah(saldo)}. Minimal tarik Rp10.000, maksimal Rp100.000.\nPilih nominal:",reply_markup=InlineKeyboardMarkup([
-        [InlineKeyboardButton("10rb",callback_data="wd:10000"),InlineKeyboardButton("20rb",callback_data="wd:20000")],
-        [InlineKeyboardButton("50rb",callback_data="wd:50000"),InlineKeyboardButton("100rb",callback_data="wd:100000")],
-        [InlineKeyboardButton("Semua Saldo",callback_data="wd:all"),InlineKeyboardButton("Nominal Lain",callback_data="wd:other")]]))
-async def wd_cb(update,context):
-    q=update.callback_query; await q.answer()
-    if not await callback_access(q,context): return
-    v=q.data.split(":")[1]; saldo=await db.get_saldo(q.from_user.id)
-    if v=="other": context.user_data["wd_state"]="amount_text"; await q.message.reply_text("Kirim nominal penarikan:"); return
-    if v=="all": amount=min(saldo,config.MAX_WITHDRAW)
-    else: amount=int(v)
-    await wd_amount(q.message,context,q.from_user.id,amount)
-async def wd_amount(message,context,uid,amount):
-    saldo=await db.get_saldo(uid)
-    if amount<config.MIN_WITHDRAW:
-        await message.reply_text(f"Minimal penarikan Rp 10.000. Saldo kamu {rupiah(saldo)}."); return
-    if amount>config.MAX_WITHDRAW:
-        await message.reply_text("Maksimal penarikan Rp 100.000 per transaksi. Kalau mau tarik lebih, tarik 2x."); return
-    if amount>saldo: await message.reply_text("Saldo tidak cukup."); return
-    context.user_data["wd_amount"]=amount; context.user_data["wd_state"]="number"
-    await message.reply_text("Kirim nomor DANA kamu (contoh: 081234567890).")
-async def wd_text_handler(update,context):
-    state=context.user_data.get("wd_state")
-    if state not in ("amount_text","number"): return
-    if state=="amount_text":
-        try: amount=int(update.message.text)
-        except: await update.message.reply_text("Masukkan angka saja."); return
-        await wd_amount(update.message,context,update.effective_user.id,amount); return
-    number=re.sub(r"\s+","",update.message.text)
-    if not re.fullmatch(r"08\d{8,11}",number):
-        await update.message.reply_text("Nomor DANA tidak valid. Harus diawali 08 dan panjang 10–13 digit."); return
-    context.user_data["wd_number"]=number; context.user_data["wd_state"]="confirm"
-    await update.message.reply_text(f"Kamu mau tarik {rupiah(context.user_data['wd_amount'])} ke DANA {number}. Benar?",
-        reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ YA, TARIK",callback_data="wd:confirm"),InlineKeyboardButton("❌ BATAL",callback_data="wd:cancel")]]))
-async def wd_confirm_cb(update,context):
-    q=update.callback_query; await q.answer()
-    if q.data=="wd:cancel":
-        context.user_data.clear(); await q.message.reply_text("Penarikan dibatalkan."); return
-    amount=context.user_data.get("wd_amount"); number=context.user_data.get("wd_number")
-    if not amount or not number: await q.message.reply_text("Sesi penarikan berakhir, ulangi dari menu."); return
+async def withdraw_start(update, context):
+    saldo = await db.get_saldo(update.effective_user.id)
+    context.user_data["wd_state"] = "amount"
+    await update.effective_message.reply_text(
+        f"Saldo kamu: {rupiah(saldo)}. Minimal tarik {rupiah(config.MIN_WITHDRAW)}, maksimal {rupiah(config.MAX_WITHDRAW)}.\nMasukkan nominal yang ingin ditarik:"
+    )
+
+
+async def wd_cb(update, context):
+    q = update.callback_query
+    await q.answer()
+    if not await callback_access(q, context):
+        return
+    value = q.data.split(":", 1)[1]
+    if value == "start":
+        await withdraw_start(update, context)
+        return
+    saldo = await db.get_saldo(q.from_user.id)
+    if value == "other":
+        context.user_data["wd_state"] = "amount_text"
+        await q.message.reply_text("Kirim nominal penarikan:")
+        return
+    amount = min(saldo, config.MAX_WITHDRAW) if value == "all" else int(value)
+    await wd_amount(q.message, context, q.from_user.id, amount)
+
+
+async def wd_amount(message, context, uid, amount):
+    saldo = await db.get_saldo(uid)
+    if amount < config.MIN_WITHDRAW:
+        await message.reply_text(f"Minimal penarikan {rupiah(config.MIN_WITHDRAW)}. Saldo kamu {rupiah(saldo)}.")
+        return
+    if amount > config.MAX_WITHDRAW:
+        await message.reply_text(f"Maksimal penarikan {rupiah(config.MAX_WITHDRAW)} per transaksi.")
+        return
+    if amount > saldo:
+        await message.reply_text("Saldo tidak cukup.")
+        return
+    context.user_data["wd_amount"] = amount
+    context.user_data["wd_state"] = "method"
+    await message.reply_text(
+        f"Nominal penarikan: {rupiah(amount)}\nPilih rekening tujuan:",
+        reply_markup=InlineKeyboardMarkup([
+            [InlineKeyboardButton("DANA", callback_data="wdmethod:DANA"), InlineKeyboardButton("GoPay", callback_data="wdmethod:GoPay")],
+            [InlineKeyboardButton("OVO", callback_data="wdmethod:OVO"), InlineKeyboardButton("SeaBank", callback_data="wdmethod:SeaBank")]
+        ])
+    )
+
+
+async def wd_method_cb(update, context):
+    q = update.callback_query
+    await q.answer()
+    if not await callback_access(q, context):
+        return
+    method = q.data.split(":", 1)[1]
+    if method not in ("DANA", "GoPay", "OVO", "SeaBank") or not context.user_data.get("wd_amount"):
+        await q.message.reply_text("Sesi penarikan berakhir. Silakan ulangi dari Dompet.")
+        return
+    context.user_data["wd_method"] = method
+    context.user_data["wd_state"] = "number"
+    hint = "nomor rekening SeaBank" if method == "SeaBank" else "nomor HP (contoh 081234567890)"
+    await q.message.reply_text(f"Kirim {hint} tujuan {method}:")
+
+
+async def wd_text_handler(update, context):
+    state = context.user_data.get("wd_state")
+    if state not in ("amount", "amount_text", "number"):
+        return
+    value = (update.message.text or "").strip()
+    if state in ("amount", "amount_text"):
+        try:
+            amount = int(value)
+        except ValueError:
+            await update.message.reply_text("Masukkan nominal berupa angka.")
+            return
+        await wd_amount(update.message, context, update.effective_user.id, amount)
+        return
+    method = context.user_data.get("wd_method")
+    number = re.sub(r"\s+", "", value)
+    valid = bool(re.fullmatch(r"\d{10,16}", number)) if method == "SeaBank" else bool(re.fullmatch(r"08\d{8,11}", number))
+    if not valid:
+        await update.message.reply_text("Nomor rekening tidak valid. Periksa kembali nomor tujuan.")
+        return
+    context.user_data["wd_number"] = number
+    context.user_data["wd_state"] = "confirm"
+    await update.message.reply_text(
+        f"Konfirmasi penarikan\nNominal: {rupiah(context.user_data['wd_amount'])}\nMetode: {method}\nTujuan: {number}",
+        reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("YA, TARIK", callback_data="wd:confirm"), InlineKeyboardButton("BATAL", callback_data="wd:cancel")]])
+    )
+
+
+async def wd_confirm_cb(update, context):
+    q = update.callback_query
+    await q.answer()
+    if q.data == "wd:cancel":
+        for key in ("wd_state", "wd_amount", "wd_number", "wd_method"):
+            context.user_data.pop(key, None)
+        await q.message.reply_text("Penarikan dibatalkan.")
+        return
+    amount = context.user_data.get("wd_amount")
+    number = context.user_data.get("wd_number")
+    method = context.user_data.get("wd_method")
+    if not amount or not number or not method:
+        await q.message.reply_text("Sesi penarikan berakhir. Ulangi dari menu Dompet.")
+        return
     try:
-        tx=await db.create_withdraw(q.from_user.id,amount,number)
-        saldo=await db.get_saldo(q.from_user.id)
-        await q.message.reply_text(f"✅ Pengajuan penarikan {rupiah(amount)} ke DANA {number} berhasil dikirim. Menunggu admin TF 1x24 jam. Saldo kamu sekarang {rupiah(saldo)}.")
-        await context.bot.send_message(config.OWNER_ID,f"🔔 PENARIKAN BARU\nUser: @{q.from_user.username or '-'} (ID: {q.from_user.id})\nNominal: {rupiah(amount)}\nDANA: {number}\nID: {tx}",
-            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ SUDAH TF",callback_data=f"withdraw:ok:{tx}"),InlineKeyboardButton("❌ TOLAK",callback_data=f"withdraw:no:{tx}")]]))
-    except Exception as e: await q.message.reply_text(f"Pengajuan gagal: {str(e)[:160]}")
-    context.user_data.clear()
+        tx = await db.create_withdraw(q.from_user.id, amount, number, method)
+        saldo = await db.get_saldo(q.from_user.id)
+        await q.message.reply_text(f"Pengajuan penarikan {rupiah(amount)} ke {method} {number} berhasil dikirim. Saldo sekarang {rupiah(saldo)}.")
+        await context.bot.send_message(
+            config.OWNER_ID,
+            f"PENARIKAN BARU\nUser: @{q.from_user.username or '-'} (ID: {q.from_user.id})\nNominal: {rupiah(amount)}\nMetode: {method}\nTujuan: {number}\nID: {tx}",
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("SUDAH TF", callback_data=f"withdraw:ok:{tx}"), InlineKeyboardButton("TOLAK", callback_data=f"withdraw:no:{tx}")]])
+        )
+    except Exception as e:
+        await q.message.reply_text(f"Pengajuan gagal: {str(e)[:160]}")
+    for key in ("wd_state", "wd_amount", "wd_number", "wd_method"):
+        context.user_data.pop(key, None)
+
 
 async def review_cb(update,context):
     q=update.callback_query; await q.answer()
