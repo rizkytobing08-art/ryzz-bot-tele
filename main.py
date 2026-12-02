@@ -79,9 +79,9 @@ async def activate_referral_and_notify(context, user_id):
     try:
         await context.bot.send_message(
             chat_id=channel_id,
-            text=("🎉 REFERRAL BERHASIL DIAKTIFKAN!\\n"
-                  f"👤 Pengundang: {referrer_label} (ID: {referrer_id})\\n"
-                  f"👥 Pengguna baru: {referred_name} (ID: {user_id})\\n"
+            text=("🎉 REFERRAL BERHASIL DIAKTIFKAN!\n"
+                  f"👤 Pengundang: {referrer_label} (ID: {referrer_id})\n"
+                  f"👥 Pengguna baru: {referred_name} (ID: {user_id})\n"
                   f"💰 Komisi: {rupiah(updated.get('komisi', config.KOMISI_REFERRAL))}")
         )
     except TelegramError:
