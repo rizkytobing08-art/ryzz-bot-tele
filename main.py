@@ -1040,11 +1040,15 @@ async def deposit_photo_handler(update, context):
 async def withdraw_start(update, context):
     saldo = await db.get_saldo(update.effective_user.id)
     context.user_data["wd_state"] = "amount"
-    amounts = [15000, 30000, 50000, 100000]
-    buttons = [
-        [InlineKeyboardButton(rupiah(amount), callback_data=f"wd:{amount}")]
-        for amount in amounts
+    amounts = [15000, 20000, 25000, 50000, 100000]
+    available_amounts = [
+        amount for amount in amounts
         if config.MIN_WITHDRAW <= amount <= config.MAX_WITHDRAW
+    ]
+    buttons = [
+        [InlineKeyboardButton(rupiah(amount), callback_data=f"wd:{amount}")
+         for amount in available_amounts[i:i + 2]]
+        for i in range(0, len(available_amounts), 2)
     ]
     await update.effective_message.reply_text(
         f"𝗣𝗜𝗟𝗜𝗛 𝗡𝗢𝗠𝗜𝗡𝗔𝗟 𝗣𝗘𝗡𝗔𝗥𝗜𝗞𝗔𝗡\n"
