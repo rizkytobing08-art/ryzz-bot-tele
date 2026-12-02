@@ -205,6 +205,12 @@ async def check_join_cb(update, context):
     await q.answer()
     ok, _ = await cek_join(context, q.from_user.id)
     if ok:
+        # Ulangi pencatatan referral di callback agar pulih jika /start sebelumnya
+        # gagal membuat record karena gangguan sementara database.
+        try:
+            await db.ensure_referral_record(q.from_user.id, config.KOMISI_REFERRAL)
+        except Exception:
+            log.exception("gagal memastikan referral saat verifikasi join user %s", q.from_user.id)
         await db.update_join_status(q.from_user.id, True)
         try:
             await activate_referral_and_notify(context, q.from_user.id)
