@@ -92,8 +92,18 @@ async def get_transaction(tx_id):
     return data[0] if data else None
 
 async def get_pending_deposits():
+    # Hanya bukti yang sudah dikirim dan menunggu keputusan admin yang memblokir deposit baru.
     def call():
-        return _db.table("transactions").select("*").eq("jenis", "deposit").in_("status", ["pending", "menunggu_bukti"]).execute().data or []
+        return _db.table("transactions").select("*").eq("jenis", "deposit").eq("status", "pending").execute().data or []
+    return await _run(call)
+
+
+async def get_unpaid_deposits_for_user(user_id):
+    # QRIS yang belum dibayar aman dibersihkan saat pengguna memulai deposit baru.
+    def call():
+        return (_db.table("transactions").select("*")
+                .eq("user_id", int(user_id)).eq("jenis", "deposit")
+                .eq("status", "menunggu_bukti").execute().data or [])
     return await _run(call)
 
 async def update_transaction_status(tx_id, status):
