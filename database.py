@@ -261,9 +261,15 @@ async def get_user_deposit_history(user_id, limit=20):
 
 async def get_user_submission_history(user_id, limit=30):
     def call():
-        return (_db.table("submissions").select("id,task_id,status,created_at")
-                .eq("user_id", int(user_id)).order("created_at", desc=True)
-                .limit(limit).execute().data or [])
+        regular = (_db.table("submissions").select("id,task_id,status,created_at")
+                   .eq("user_id", int(user_id)).execute().data or [])
+        fixed = (_db.table("fixed_task_submissions").select("id,task_key,status,created_at")
+                 .eq("user_id", int(user_id)).execute().data or [])
+        for row in fixed:
+            row["fixed_task"] = True
+        combined = regular + fixed
+        combined.sort(key=lambda row: row.get("created_at") or "", reverse=True)
+        return combined[:limit]
     return await _run(call)
 
 
