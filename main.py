@@ -170,7 +170,7 @@ async def menu_router(update, context):
         for t in tasks[:15]:
             if int(t["owner_id"]) == uid:
                 continue
-            msg = (decor("📌 TUGAS TERSEDIA") + f"\n**{t['title']}**\nPlatform: {t['platform']}\n"
+            msg = (decor("📌 TUGAS TERSEDIA") + f"\n✦ {t['title']}\nPlatform: {t['platform']}\n"
                    f"Harga: {rupiah(t['harga'])}\n✦ Slot tersedia: {t['sisa_kuota']}\nCara: {t['cara']}\n"
                    f"Bukti: {t['bukti_perlu']}\nLink: {t['link']}")
             await update.message.reply_text(msg, parse_mode="Markdown",
@@ -440,15 +440,15 @@ def build_fixed_task_guide(task):
     evidence = "Tampilkan profil dengan status Following/Diikuti." if task["platform"] in ("TikTok", "Instagram") else "Tampilkan nama grup/channel dan status bahwa akunmu sudah bergabung."
     return (
         f"{decor('TUGAS TERSEDIA')}\n"
-        f"📌 **{task['title']}**\n"
-        "💰 Reward: **Rp100–Rp300**\n"
-        "✦ Slot: **UNLIMITED**\n\n"
+        f"✦ {task['title']}\n"
+        "💰 Reward: Rp100–Rp300\n"
+        "✦ Slot: UNLIMITED\n\n"
         f"{random.choice(variants)}\n\n"
         f"1️⃣ Buka link berikut: {task['link']}\n"
         f"2️⃣ {action}.\n"
         "3️⃣ Pastikan aktivitas berhasil dan jangan dibatalkan setelah mengirim bukti.\n\n"
-        f"📸 **Bukti:** {evidence}\n\n"
-        "⚠️ **PERATURAN**\n"
+        f"📸 Bukti: {evidence}\n\n"
+        "⚠️ PERATURAN\n"
         "✦ Gunakan akun asli milik sendiri.\n"
         "✦ Kirim screenshot asli, jelas, dan tidak diedit.\n"
         "✦ Jangan gunakan bukti milik orang lain atau screenshot yang sama berulang kali.\n"
