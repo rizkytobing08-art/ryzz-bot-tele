@@ -1065,7 +1065,7 @@ async def promo_fixed_task(context):
             "✦ TUGAS TERSEDIA\n"
             "Kerjakan tugas berikut dan dapatkan saldo setelah bukti disetujui.\n\n"
             f"📌 {task['title']}\n"
-            "💰 Reward: Rp400–Rp600 per bukti yang disetujui\n"
+            "💰 Reward: Rp100–Rp300 per bukti yang disetujui\n"
             "✦ Slot: UNLIMITED\n"
             f"🔗 Link tugas: {task['link']}\n\n"
             "📸 Kerjakan, screenshot bukti, lalu kirim melalui bot.\n"
