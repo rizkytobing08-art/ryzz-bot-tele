@@ -206,12 +206,12 @@ async def menu_router(update, context):
             "menunggu_bukti": "Menunggu bukti transfer",
         }
         lines = [
-            f"✦ {rupiah(x['jumlah'])}  |  {status_labels.get(x['status'], x['status'])}\\n  {x['created_at'][:16]}"
+            f"✦ {rupiah(x['jumlah'])}  |  {status_labels.get(x['status'], x['status'])}\n  {x['created_at'][:16]}"
             for x in txs
         ]
         await update.message.reply_text(
-            f"{decor('📥 RIWAYAT DEPOSIT')}\\n\\n"
-            + ("\\n\\n".join(lines) if lines else "Belum ada riwayat deposit.")
+            f"{decor('📥 RIWAYAT DEPOSIT')}\n\n"
+            + ("\n\n".join(lines) if lines else "Belum ada riwayat deposit.")
         )
     elif text == "📤 RIWAYAT PENARIKAN":
         txs = await db.get_user_withdraw_history(uid, 20)
@@ -221,12 +221,12 @@ async def menu_router(update, context):
             "rejected": "Ditolak",
         }
         lines = [
-            f"✦ {rupiah(x['jumlah'])}  |  {status_labels.get(x['status'], x['status'])}\\n  {x['created_at'][:16]}"
+            f"✦ {rupiah(x['jumlah'])}  |  {status_labels.get(x['status'], x['status'])}\n  {x['created_at'][:16]}"
             for x in txs
         ]
         await update.message.reply_text(
-            f"{decor('📤 RIWAYAT PENARIKAN')}\\n\\n"
-            + ("\\n\\n".join(lines) if lines else "Belum ada riwayat penarikan.")
+            f"{decor('📤 RIWAYAT PENARIKAN')}\n\n"
+            + ("\n\n".join(lines) if lines else "Belum ada riwayat penarikan.")
         )
     elif text == "🌟 REFERRAL":
         stats = await db.referral_stats(uid)
@@ -1057,7 +1057,7 @@ async def tugastetap_cmd(update, context):
         enabled = await db.get_fixed_tasks_enabled()
         status = "AKTIF" if enabled else "NONAKTIF"
         await update.message.reply_text(
-            f"Tugas promosi saat ini: {status}\\nGunakan /tugastetap on atau /tugastetap off."
+            f"Tugas promosi saat ini: {status}\nGunakan /tugastetap on atau /tugastetap off."
         )
         return
     enabled = context.args[0].lower() == "on"
@@ -1072,9 +1072,10 @@ async def voucher_start(update, context):
     if not await ensure_access(update, context):
         return
     await update.message.reply_text(
-        "𝗞𝗢𝗗𝗘 𝗥𝗘𝗗𝗘𝗘𝗠 𝗕𝗘𝗟𝗨𝗠 𝗧𝗘𝗥𝗦𝗘𝗗𝗜𝗔\n\n"
-        "Fitur penukaran kode sedang disiapkan.\n"
-        "Tunggu informasi selanjutnya dari RyzzCuan. ✦"
+        f"{decor('🎟️ KODE REDEEM')}\n\n"
+        "✦ Kode redeem belum tersedia.\n"
+        "✦ Coba lagi nanti.\n\n"
+        "Terima kasih sudah menunggu informasi dari RyzzCuan."
     )
 
 
