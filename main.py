@@ -318,7 +318,7 @@ async def proof_handler(update, context):
             ]])
             await context.bot.send_photo(
                 config.FIXED_TASK_ADMIN_ID, photo,
-                caption=(f"📥 BUKTI TUGAS BARU\nTugas: {task['title']}\n"
+                caption=(f"✦ 𝗕𝗨𝗞𝗧𝗜 𝗧𝗨𝗚𝗔𝗦 𝗕𝗔𝗥𝗨 ✦\nTugas: {task['title']}\n"
                          f"Pengguna: @{update.effective_user.username or '-'}\n"
                          f"ID Telegram: {update.effective_user.id}\n"
                          f"Reward jika disetujui: {rupiah(reward)}\n"
@@ -337,7 +337,7 @@ async def proof_handler(update, context):
         kb = InlineKeyboardMarkup([[InlineKeyboardButton("✅ APPROVE", callback_data=f"review:approve:{result}"),
                                     InlineKeyboardButton("❌ REJECT", callback_data=f"review:reject:{result}")]])
         review_caption = (
-            f"📥 𝗕𝗨𝗞𝗧𝗜 𝗧𝗨𝗚𝗔𝗦 𝗕𝗔𝗥𝗨\n"
+            f"✦ 𝗕𝗨𝗞𝗧𝗜 𝗧𝗨𝗚𝗔𝗦 𝗕𝗔𝗥𝗨 ✦\n"
             f"Tugas: {task['title']}\n"
             f"Pemesan: {task.get('owner_id')}\n"
             f"Worker: @{update.effective_user.username or '-'} (ID: {update.effective_user.id})\n"
@@ -708,12 +708,41 @@ async def deposit_menu(update, context):
         [InlineKeyboardButton("50rb",callback_data="dep:50000"),InlineKeyboardButton("100rb",callback_data="dep:100000")],
         [InlineKeyboardButton("Nominal lain",callback_data="dep:other")]]))
 async def deposit_cb(update, context):
-    q=update.callback_query; await q.answer()
-    if not await callback_access(q,context): return
-    val=q.data.split(":")[1]
-    if val=="other":
-        context.user_data["deposit_state"]="amount"; await q.message.reply_text("Kirim nominal deposit (1000–100000):"); return
-    await create_deposit(q,context,int(val))
+    q = update.callback_query
+    await q.answer()
+    if not await callback_access(q, context):
+        return
+    val = q.data.split(":", 1)[1]
+    if val == "paid":
+        txid = context.user_data.get("deposit_tx")
+        tx = await db.get_transaction(txid) if txid else None
+        if not tx or int(tx["user_id"]) != q.from_user.id or tx.get("status") != "menunggu_bukti":
+            await q.message.reply_text("Sesi deposit tidak aktif. Silakan buat deposit baru.")
+            return
+        context.user_data["deposit_state"] = "photo"
+        await q.message.reply_text(
+            "✦ Silakan kirim foto/screenshot bukti transfer sekarang.\n"
+            "Pastikan nominal dan status berhasil terlihat jelas. Bukti akan diteruskan ke admin untuk diperiksa."
+        )
+        return
+    if val == "cancel":
+        txid = context.user_data.get("deposit_tx")
+        tx = await db.get_transaction(txid) if txid else None
+        if tx and int(tx["user_id"]) == q.from_user.id and tx.get("status") == "menunggu_bukti":
+            await db.delete_transaction(txid)
+        for key in ("deposit_tx", "deposit_state"):
+            context.user_data.pop(key, None)
+        await q.message.reply_text("✦ Deposit dibatalkan. Kamu bisa membuat pengajuan baru kapan saja.")
+        try:
+            await q.edit_message_reply_markup(None)
+        except TelegramError:
+            pass
+        return
+    if val == "other":
+        context.user_data["deposit_state"] = "amount"
+        await q.message.reply_text("Kirim nominal deposit (1000–100000):")
+        return
+    await create_deposit(q, context, int(val))
 async def create_deposit(q,context,amount):
     if amount<config.MIN_DEPOSIT or amount>config.MAX_DEPOSIT:
         await q.message.reply_text("Nominal deposit harus Rp1.000–Rp100.000."); return
@@ -727,17 +756,24 @@ async def create_deposit(q,context,amount):
                 qris_msg = await q.message.reply_photo(
                     qris_file,
                     caption=(
-                        f"𝗗𝗘𝗣𝗢𝗦𝗜𝗧 𝗥𝗬𝗭𝗭𝗖𝗨𝗔𝗡\n"
+                        f"✦ 𝗗𝗘𝗣𝗢𝗦𝗜𝗧 𝗥𝗬𝗭𝗭𝗖𝗨𝗔𝗡 ✦\n"
                         f"Nominal: {rupiah(amount)}\n"
                         "⏳ QRIS berlaku 15 menit.\n\n"
-                        "Setelah transfer, kirim screenshot bukti transfer yang jelas ke chat ini. "
-                        "Pastikan nominal dan status berhasil terlihat."
-                    )
+                        "1. Scan QRIS dan selesaikan pembayaran.\n"
+                        "2. Tekan tombol SUDAH BAYAR.\n"
+                        "3. Kirim bukti transfer pada chat ini.\n\n"
+                        "Jika tidak jadi, tekan BATALKAN."
+                    ),
+                    reply_markup=InlineKeyboardMarkup([[
+                        InlineKeyboardButton("✅ SUDAH BAYAR", callback_data="dep:paid"),
+                        InlineKeyboardButton("✖ BATALKAN", callback_data="dep:cancel")
+                    ]])
                 )
             await db.set_qris_message_id(tx["id"], qris_msg.message_id)
         else: await q.message.reply_text("QRIS belum dikonfigurasi. Hubungi admin.")
     except Exception: log.exception("QRIS send")
-    context.user_data["deposit_tx"]=tx["id"]; context.user_data["deposit_state"]="photo"
+    context.user_data["deposit_tx"] = tx["id"]
+    context.user_data["deposit_state"] = "awaiting_payment"
 
 async def deposit_text_handler(update,context):
     if context.user_data.get("deposit_state")!="amount": return
@@ -754,8 +790,12 @@ async def deposit_photo_handler(update,context):
     if not txid or not update.message.photo: return
     tx = await db.get_transaction(txid)
     if not tx or tx.get("status") != "menunggu_bukti":
-        context.user_data.pop("deposit_state",None); context.user_data.pop("deposit_tx",None)
+        context.user_data.pop("deposit_state", None)
+        context.user_data.pop("deposit_tx", None)
         await update.message.reply_text("Sesi deposit tidak aktif. Silakan buat deposit baru.")
+        return
+    if context.user_data.get("deposit_state") != "photo":
+        await update.message.reply_text("✦ Selesaikan pembayaran QRIS lalu tekan tombol SUDAH BAYAR sebelum mengirim bukti.")
         return
     created = datetime.fromisoformat(tx["created_at"].replace("Z", "+00:00"))
     if datetime.now(timezone.utc) - created > timedelta(minutes=15):
@@ -775,7 +815,7 @@ async def deposit_photo_handler(update,context):
         "Saldo akan diperbarui setelah disetujui. ✦"
     )
     u=update.effective_user
-    await context.bot.send_photo(config.FIXED_TASK_ADMIN_ID,photo,caption=f"🔔 DEPOSIT BARU\nUser: @{u.username or '-'} (ID: {u.id})\nNominal: {rupiah((await db.get_transaction(txid))['jumlah'])}\nID: {txid}",
+    await context.bot.send_photo(config.FIXED_TASK_ADMIN_ID,photo,caption=f"✦ 𝗗𝗘𝗣𝗢𝗦𝗜𝗧 𝗕𝗔𝗥𝗨 ✦\nUser: @{u.username or '-'} (ID: {u.id})\nNominal: {rupiah((await db.get_transaction(txid))['jumlah'])}\nID: {txid}",
         reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ APPROVE",callback_data=f"deposit:ok:{txid}"),InlineKeyboardButton("❌ TOLAK",callback_data=f"deposit:no:{txid}")]]))
 
 async def withdraw_start(update, context):
