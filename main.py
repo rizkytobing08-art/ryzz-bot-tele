@@ -143,11 +143,13 @@ async def menu_router(update, context):
         blocked = {x["task_key"] for x in history if x["status"] in ("pending", "approved")}
         available_fixed = [x for x in FIXED_TASKS if x["key"] not in blocked]
         if available_fixed:
+            # Satu klik Ambil Tugas memberikan tepat satu tugas tetap secara acak.
             fixed = random.choice(available_fixed)
             await update.message.reply_text(
                 build_fixed_task_guide(fixed),
                 reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⚡ KERJAKAN TUGAS INI", callback_data=f"fixedtake:{fixed['key']}")]])
             )
+            return
         tasks = await db.get_active_tasks()
         shown = 0
         for t in tasks[:15]:
