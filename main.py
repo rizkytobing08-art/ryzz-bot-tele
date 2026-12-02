@@ -1034,11 +1034,13 @@ async def create_deposit(q,context,amount):
         await db.delete_all_user_unpaid_deposits(q.from_user.id)
         context.user_data.pop("deposit_tx", None)
         context.user_data.pop("deposit_state", None)
-    # Kode pendek 8 digit disimpan pada transaksi agar tetap sama saat dipakai ulang.
+    # Kode unik transfer acak Rp1–Rp99; saldo yang dikreditkan tetap nominal pilihan.
     deposit_code = f"{random.randint(0, 99999999):08d}"
+    unique_code = random.randint(1, 99)
+    transfer_amount = amount + unique_code
     tx=await db.create_transaction(
         q.from_user.id, "deposit", amount, "menunggu_bukti",
-        keterangan=f"ID:{deposit_code}"
+        keterangan=f"ID:{deposit_code}|UNIK:{unique_code}|TOTAL:{transfer_amount}"
     )
     try:
         if os.path.isfile(config.OWNER_QRIS_PHOTO):
@@ -1049,12 +1051,15 @@ async def create_deposit(q,context,amount):
                         f"✦ 𝗗𝗘𝗣𝗢𝗦𝗜𝗧 𝗥𝗬𝗭𝗭𝗖𝗨𝗔𝗡 ✦\n"
                         "╭──────────────────────\n"
                         f"│ ID : {deposit_code}\n"
-                        f"│ 💵 Nominal : {rupiah(amount)}\n"
+                        f"│ 💵 Transfer : {rupiah(transfer_amount)}\n"
+                        f"│ 💰 Saldo masuk : {rupiah(amount)}\n"
                         "│ ⏳ Berlaku : 15 menit\n"
                         "╰──────────────────────\n\n"
-                        "1. Scan QRIS dan selesaikan pembayaran.\n"
-                        "2. Tekan tombol SUDAH BAYAR.\n"
-                        "3. Kirim bukti transfer pada chat ini.\n\n"
+                        "✦ PERATURAN DEPOSIT\n"
+                        "1. Scan QRIS dan bayar sesuai nominal transfer.\n"
+                        "2. Nominal pembayaran wajib SAMA PERSIS, termasuk kode unik.\n"
+                        "3. Setelah membayar, tekan tombol SUDAH BAYAR.\n"
+                        "4. Kirim foto/screenshot bukti transfer pada chat ini.\n\n"
                         "Jika tidak jadi, tekan BATALKAN."
                     ),
                     reply_markup=InlineKeyboardMarkup([[
@@ -1125,7 +1130,9 @@ async def deposit_photo_handler(update, context):
             context, photo,
             caption=(f"✦ 𝗗𝗘𝗣𝗢𝗦𝗜𝗧 𝗕𝗔𝗥𝗨 ✦\n"
                      f"User: @{u.username or '-'} (ID: {u.id})\n"
-                     f"Nominal: {rupiah(amount)}\nID: {txid}"),
+                     f"Saldo masuk: {rupiah(amount)}\n"
+                     f"Nominal transfer wajib: {rupiah(amount + int((current_tx.get('keterangan') or '').split('UNIK:')[1].split('|')[0])) if 'UNIK:' in (current_tx.get('keterangan') or '') else rupiah(amount)}\n"
+                     f"ID: {txid}"),
             reply_markup=kb
         )
     except Exception as e:
