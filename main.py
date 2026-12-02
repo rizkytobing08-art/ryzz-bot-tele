@@ -35,8 +35,8 @@ def penarikan_dibuka():
 
 def pesan_jam_penarikan():
     return (
-        f"{decor('⏰ JAM PENARIKAN')}\\n\\n"
-        "✦ Penarikan saldo hanya tersedia pukul 16.00–23.00 WIB.\\n"
+        f"{decor('⏰ JAM PENARIKAN')}\n\n"
+        "✦ Penarikan saldo hanya tersedia pukul 16.00–23.00 WIB.\n"
         "✦ Silakan kembali saat jam penarikan dibuka."
     )
 
