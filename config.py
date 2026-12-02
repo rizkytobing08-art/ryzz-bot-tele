@@ -11,9 +11,9 @@ def required(name: str) -> str:
         raise SystemExit(1)
     return value
 
-BOT_TOKEN = required("BOT_TOKEN")
-SUPABASE_URL = required("SUPABASE_URL")
-SUPABASE_KEY = required("SUPABASE_SERVICE_ROLE_KEY")
+BOT_TOKEN = required("9131859653:AAH-UgBxhptKuGMOh9dlo3sCMVdJ_Tr3o68")
+SUPABASE_URL = required("https://pqtnrtbuiyzlszwedeef.supabase.co")
+SUPABASE_KEY = required("sb_secret_Cv-oVV04uWFB-_vLR9ptSQ_8GrdUNSe")
 
 ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))
 OWNER_ID = int(os.getenv("OWNER_ID", str(ADMIN_ID or 0)))
