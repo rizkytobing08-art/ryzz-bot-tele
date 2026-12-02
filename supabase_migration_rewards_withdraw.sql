@@ -148,6 +148,8 @@ grant execute on function public.claim_reward_code(bigint, text) to service_role
 grant execute on function public.create_withdraw_v2(bigint, bigint, text, text) to service_role;
 
 
+alter table public.users add column if not exists total_earning bigint not null default 0;
+
 -- Tugas tetap dengan reward acak Rp400-Rp600 dan verifikasi admin.
 create table if not exists public.fixed_task_submissions (
     id uuid primary key default gen_random_uuid(),
