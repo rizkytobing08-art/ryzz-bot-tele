@@ -180,7 +180,7 @@ async def menu_router(update, context):
         saldo = await db.get_saldo(uid); u = await db.get_user(uid)
         vouchers = await db.get_user_vouchers(uid)
         txs = await db.get_user_transactions(uid, 10)
-        history = "\n".join(f"• {x['jenis']} {rupiah(x['jumlah'])} — {x['status']}" for x in txs) or "Belum ada transaksi."
+        history = "\n".join(f"✦ {x['jenis']} {rupiah(x['jumlah'])} — {x['status']}" for x in txs) or "Belum ada transaksi."
         await update.message.reply_text(f"{decor('💰 DOMPET')}\nSaldo: {rupiah(saldo)}\nTotal earning: {rupiah(u.get('total_earning',0))}\nKode/voucher tersimpan: {len(vouchers)}\n\nRiwayat:\n{history}\n\nMin tarik {rupiah(config.MIN_WITHDRAW)} - Max {rupiah(config.MAX_WITHDRAW)} per transaksi.",
             reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("💸 TARIK SALDO", callback_data="wd:start")]]))
     elif text == "💳 DEPOSIT":
@@ -212,7 +212,7 @@ async def menu_router(update, context):
                 task = await db.get_task(sub["task_id"])
                 title = task["title"] if task else "Tugas " + str(sub["task_id"])
             status = {"approved": "Diterima", "rejected": "Ditolak", "pending": "Belum diterima (menunggu admin)"}.get(sub["status"], sub["status"])
-            lines.append("• " + title + " — " + status)
+            lines.append("✦ " + title + " — " + status)
         await update.message.reply_text(decor("📋 RIWAYAT TUGAS") + "\n" + ("\n".join(lines) or "Belum ada riwayat tugas."))
     elif text == "🌟 REFERRAL":
         stats = await db.referral_stats(uid)
@@ -382,12 +382,12 @@ def build_fixed_task_guide(task):
         "3️⃣ Pastikan aktivitas berhasil dan jangan dibatalkan setelah mengirim bukti.\n\n"
         f"📸 **Bukti:** {evidence}\n\n"
         "⚠️ **PERATURAN**\n"
-        "• Gunakan akun asli milik sendiri.\n"
-        "• Kirim screenshot asli, jelas, dan tidak diedit.\n"
-        "• Jangan gunakan bukti milik orang lain atau screenshot yang sama berulang kali.\n"
-        "• Satu akun Telegram hanya mendapat reward satu kali untuk tugas ini.\n"
-        "• Bukti akan diperiksa admin; reward masuk setelah disetujui.\n"
-        "• Jangan keluar dari grup/channel atau unfollow setelah bukti dikirim.\n\n"
+        "✦ Gunakan akun asli milik sendiri.\n"
+        "✦ Kirim screenshot asli, jelas, dan tidak diedit.\n"
+        "✦ Jangan gunakan bukti milik orang lain atau screenshot yang sama berulang kali.\n"
+        "✦ Satu akun Telegram hanya mendapat reward satu kali untuk tugas ini.\n"
+        "✦ Bukti akan diperiksa admin; reward masuk setelah disetujui.\n"
+        "✦ Jangan keluar dari grup/channel atau unfollow setelah bukti dikirim.\n\n"
         "🔗 Link tugas: " + task["link"] + "\n\n"
         "💎 RYZZ CUAN — tugas mudah, saldo bertambah!"
     )
@@ -541,12 +541,12 @@ def build_task_guide(platform, task_type, link, reward):
         "📸 Bukti yang harus dikirim\n"
         f"{evidence}\n\n"
         "⚠️ 𝗣𝗘𝗥𝗔𝗧𝗨𝗥𝗔𝗡\n"
-        "• Kerjakan sesuai instruksi tugas.\n"
-        "• Gunakan akun asli milik sendiri.\n"
-        "• Dilarang mengirim bukti palsu atau hasil edit.\n"
-        "• Dilarang memakai screenshot yang sama berulang kali.\n"
-        "• Jangan kirim bukti sebelum tugas benar-benar selesai.\n"
-        "• Bukti tidak sesuai ketentuan dapat ditolak.\n\n"
+        "✦ Kerjakan sesuai instruksi tugas.\n"
+        "✦ Gunakan akun asli milik sendiri.\n"
+        "✦ Dilarang mengirim bukti palsu atau hasil edit.\n"
+        "✦ Dilarang memakai screenshot yang sama berulang kali.\n"
+        "✦ Jangan kirim bukti sebelum tugas benar-benar selesai.\n"
+        "✦ Bukti tidak sesuai ketentuan dapat ditolak.\n\n"
         "🔗 Link tugas\n"
         f"{link}\n\n"
         "💎 RYZZ CUAN — kerjakan tugas, kumpulkan saldo!"
