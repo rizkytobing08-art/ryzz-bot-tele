@@ -1,0 +1,185 @@
+import asyncio
+from datetime import datetime, timezone
+from supabase import create_client
+from config import SUPABASE_URL, SUPABASE_KEY
+
+_db = create_client(SUPABASE_URL, SUPABASE_KEY)
+
+def _run(fn):
+    return asyncio.to_thread(fn)
+
+async def rows(table, **filters):
+    def call():
+        q = _db.table(table).select("*")
+        for k, v in filters.items():
+            q = q.eq(k, v)
+        return q.execute().data or []
+    return await _run(call)
+
+async def get_user(user_id):
+    data = await rows("users", id=int(user_id))
+    return data[0] if data else None
+
+async def create_user(user_id, username=None, first_name=None, referral_by=None):
+    def call():
+        existing = _db.table("users").select("*").eq("id", int(user_id)).limit(1).execute().data
+        if existing:
+            return existing[0]
+        payload = {"id": int(user_id), "username": username, "first_name": first_name,
+                   "referral_by": int(referral_by) if referral_by and int(referral_by) != int(user_id) else None}
+        return _db.table("users").insert(payload).execute().data[0]
+    return await _run(call)
+
+async def get_saldo(user_id):
+    u = await get_user(user_id)
+    return int((u or {}).get("saldo", 0))
+
+async def add_saldo(user_id, amount, earning=False):
+    def call():
+        return _db.rpc("wallet_add", {"p_user_id": int(user_id), "p_amount": int(amount),
+                                      "p_earning": bool(earning)}).execute().data
+    return await _run(call)
+
+async def kurang_saldo(user_id, amount):
+    def call():
+        return _db.rpc("wallet_subtract", {"p_user_id": int(user_id), "p_amount": int(amount)}).execute().data
+    return await _run(call)
+
+async def update_join_status(user_id, verified):
+    def call():
+        return _db.table("users").update({"is_verified_join": bool(verified)}).eq("id", int(user_id)).execute().data
+    return await _run(call)
+
+async def cek_join_status(user_id):
+    u = await get_user(user_id)
+    return bool((u or {}).get("is_verified_join", False))
+
+async def create_task(data):
+    return await _run(lambda: _db.table("tasks").insert(data).execute().data[0])
+
+async def get_active_tasks():
+    def call():
+        return _db.table("tasks").select("*").eq("status", "active").gt("sisa_kuota", 0).order("created_at", desc=True).execute().data or []
+    return await _run(call)
+
+async def get_task(task_id):
+    data = await rows("tasks", id=task_id)
+    return data[0] if data else None
+
+async def create_submission(task_id, user_id, photo_id, proof_text):
+    def call():
+        return _db.rpc("submit_task", {"p_task_id": str(task_id), "p_user_id": int(user_id),
+                                      "p_photo": photo_id, "p_text": proof_text}).execute().data
+    return await _run(call)
+
+async def get_submission(submission_id):
+    data = await rows("submissions", id=submission_id)
+    return data[0] if data else None
+
+async def update_submission_status(submission_id, status, reason=None):
+    return await _run(lambda: _db.rpc("review_submission", {
+        "p_submission_id": str(submission_id), "p_status": status, "p_reason": reason
+    }).execute().data)
+
+async def create_transaction(user_id, jenis, jumlah, status="pending", keterangan=None, nomor_dana=None, bukti_foto=None):
+    payload = {"user_id": int(user_id), "jenis": jenis, "jumlah": int(jumlah), "status": status,
+               "keterangan": keterangan, "nomor_dana": nomor_dana, "bukti_foto": bukti_foto}
+    return await _run(lambda: _db.table("transactions").insert(payload).execute().data[0])
+
+async def get_transaction(tx_id):
+    data = await rows("transactions", id=tx_id)
+    return data[0] if data else None
+
+async def get_pending_deposits():
+    def call():
+        return _db.table("transactions").select("*").eq("jenis", "deposit").in_("status", ["pending", "menunggu_bukti"]).execute().data or []
+    return await _run(call)
+
+async def update_transaction_status(tx_id, status):
+    return await _run(lambda: _db.rpc("set_transaction_status", {"p_tx_id": str(tx_id), "p_status": status}).execute().data)
+
+async def get_referral(user_id):
+    data = await rows("referrals", referred_id=int(user_id))
+    return data[0] if data else None
+
+async def create_referral(referrer_id, referred_id, komisi=600, status="pending"):
+    return await _run(lambda: _db.table("referrals").insert({
+        "referrer_id": int(referrer_id), "referred_id": int(referred_id),
+        "komisi": int(komisi), "status": status
+    }).execute().data[0])
+
+async def create_withdraw(user_id, amount, nomor_dana):
+    return await _run(lambda: _db.rpc("create_withdraw", {
+        "p_user_id": int(user_id), "p_amount": int(amount), "p_nomor": nomor_dana
+    }).execute().data)
+
+async def get_pending_withdraws():
+    def call():
+        return _db.table("transactions").select("*").eq("jenis", "withdraw").eq("status", "pending").execute().data or []
+    return await _run(call)
+
+async def approve_withdraw(tx_id):
+    return await _run(lambda: _db.rpc("approve_withdraw", {"p_tx_id": str(tx_id)}).execute().data)
+
+async def reject_withdraw(tx_id, reason):
+    return await _run(lambda: _db.rpc("reject_withdraw", {"p_tx_id": str(tx_id), "p_reason": reason}).execute().data)
+
+async def get_user_tasks(user_id):
+    return await rows("tasks", owner_id=int(user_id))
+
+async def get_task_submissions(task_id):
+    def call():
+        return _db.table("submissions").select("*").eq("task_id", str(task_id)).eq("status", "pending").order("created_at").execute().data or []
+    return await _run(call)
+
+async def get_user_transactions(user_id, limit=15):
+    def call():
+        return _db.table("transactions").select("*").eq("user_id", int(user_id)).order("created_at", desc=True).limit(limit).execute().data or []
+    return await _run(call)
+
+async def get_voucher(code):
+    data = await rows("vouchers", kode=code.upper())
+    return data[0] if data else None
+
+async def claim_voucher(user_id, code):
+    return await _run(lambda: _db.rpc("claim_voucher", {"p_user_id": int(user_id), "p_code": code.upper()}).execute().data)
+
+async def get_user_vouchers(user_id):
+    return await rows("user_vouchers", user_id=int(user_id), status="aktif")
+
+async def create_voucher(code, nominal, max_pakai, expired_at, admin_id):
+    return await _run(lambda: _db.table("vouchers").insert({
+        "kode": code.upper(), "nominal_diskon": int(nominal), "tipe": "potongan",
+        "max_pakai": int(max_pakai), "expired_at": expired_at, "dibuat_oleh": int(admin_id)
+    }).execute().data[0])
+
+async def referral_stats(user_id):
+    def call():
+        all_rows = _db.table("referrals").select("*").eq("referrer_id", int(user_id)).execute().data or []
+        return {"total": len(all_rows), "valid": sum(r["status"] == "paid" for r in all_rows),
+                "pending": sum(r["status"] == "pending" for r in all_rows),
+                "komisi": sum(int(r.get("komisi", 0)) for r in all_rows if r["status"] == "paid")}
+    return await _run(call)
+
+async def admin_stats():
+    def call():
+        users = _db.table("users").select("id", count="exact").execute()
+        tasks = _db.table("tasks").select("id", count="exact").eq("status", "active").execute()
+        deps = _db.table("transactions").select("id", count="exact").eq("jenis", "deposit").eq("status", "pending").execute()
+        wds = _db.table("transactions").select("id", count="exact").eq("jenis", "withdraw").eq("status", "pending").execute()
+        tx = _db.table("transactions").select("jumlah").eq("jenis", "fee").execute().data or []
+        return {"users": users.count or 0, "tasks": tasks.count or 0, "deposits": deps.count or 0,
+                "withdraws": wds.count or 0, "profit": sum(int(x["jumlah"]) for x in tx)}
+    return await _run(call)
+
+async def approve_deposit(tx_id):
+    return await _run(lambda: _db.rpc("approve_deposit", {"p_tx_id": str(tx_id)}).execute().data)
+
+async def reject_deposit(tx_id, reason="Bukti tidak sesuai"):
+    return await _run(lambda: _db.rpc("reject_deposit", {"p_tx_id": str(tx_id), "p_reason": reason}).execute().data)
+
+async def complete_referral_if_eligible(user_id):
+    return await _run(lambda: _db.rpc("pay_referral_if_eligible", {"p_user_id": int(user_id)}).execute().data)
+
+async def set_task_status(task_id, status):
+    return await _run(lambda: _db.table("tasks").update({"status": status}).eq("id", str(task_id)).execute().data)
