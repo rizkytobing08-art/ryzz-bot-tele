@@ -29,6 +29,10 @@ FIXED_TASK_ADMIN_ID = int(os.getenv("FIXED_TASK_ADMIN_ID", "9197034086"))
 GROUP_ID = os.getenv("GROUP_ID", "").strip()
 CHANNEL_ID = os.getenv("CHANNEL_ID", "@testimonyryzz").strip()
 CHANNEL2_ID = os.getenv("CHANNEL2_ID", "@inpocuanryzz").strip()
+if CHANNEL_ID == CHANNEL2_ID:
+    # Hindari dua pemeriksaan mengarah ke channel yang sama.
+    CHANNEL_ID = "@testimonyryzz"
+
 
 GROUP_LINK = os.getenv(
     "GROUP_LINK",
