@@ -228,6 +228,98 @@ async def proof_handler(update, context):
         log.exception("submission failed")
         await update.message.reply_text(f"Gagal mengirim bukti: {str(e)[:180]}")
 
+FIXED_TASKS = [
+    {"key": "tiktok_follow", "title": "Follow TikTok", "platform": "TikTok",
+     "link": "https://www.tiktok.com/@_only.rrzki?_r=1&_t=ZS-9BtOyDb13kf"},
+    {"key": "instagram_follow", "title": "Follow Instagram", "platform": "Instagram",
+     "link": "https://www.instagram.com/_only.rrzkii?gwpx=cGd2dG9sZmt6dXFt"},
+    {"key": "telegram_group", "title": "Join Grup Marketplace Ryzz", "platform": "Telegram",
+     "link": "https://t.me/marketplaceryzz"},
+    {"key": "telegram_testimony", "title": "Join Channel Testimony Ryzz", "platform": "Telegram",
+     "link": "https://t.me/testimonyryzz"},
+    {"key": "telegram_infocuan", "title": "Join Channel Info Cuan Ryzz", "platform": "Telegram",
+     "link": "https://t.me/inpocuanryzz"},
+]
+
+def build_fixed_task_guide(task):
+    variants = [
+        "Kerjakan aktivitas di bawah ini dengan akun milikmu sendiri. Pastikan hasilnya terlihat jelas sebelum mengirim bukti.",
+        "Selesaikan langkah berikut secara wajar dan sesuai aturan platform. Setelah selesai, kirim screenshot asli sebagai bukti.",
+        "Silakan ikuti instruksi tugas ini. Bukti harus memperlihatkan bahwa aktivitas sudah berhasil dilakukan."
+    ]
+    action = "Follow/ikuti akun tersebut" if task["platform"] in ("TikTok", "Instagram") else "Bergabung ke grup atau channel tersebut"
+    evidence = "Tampilkan profil dengan status Following/Diikuti." if task["platform"] in ("TikTok", "Instagram") else "Tampilkan nama grup/channel dan status bahwa akunmu sudah bergabung."
+    return (
+        f"{decor('♾️ TUGAS TETAP RYZZCUAN')}\n"
+        f"📌 **{task['title']}**\n"
+        "💰 Reward: **Rp400–Rp600** (acak setelah bukti dikirim)\n"
+        "📦 Slot: **♾️ UNLIMITED**\n\n"
+        f"{random.choice(variants)}\n\n"
+        f"1️⃣ Buka link berikut: {task['link']}\n"
+        f"2️⃣ {action}.\n"
+        "3️⃣ Pastikan aktivitas berhasil dan jangan dibatalkan setelah mengirim bukti.\n\n"
+        f"📸 **Bukti:** {evidence}\n\n"
+        "⚠️ **PERATURAN**\n"
+        "• Gunakan akun asli milik sendiri.\n"
+        "• Kirim screenshot asli, jelas, dan tidak diedit.\n"
+        "• Jangan gunakan bukti milik orang lain atau screenshot yang sama berulang kali.\n"
+        "• Satu akun Telegram hanya mendapat reward satu kali untuk setiap tugas tetap.\n"
+        "• Bukti akan diperiksa admin; reward masuk setelah disetujui.\n"
+        "• Jangan keluar dari grup/channel atau unfollow setelah bukti dikirim.\n\n"
+        "🔗 Link tugas: " + task["link"] + "\n\n"
+        "💎 RYZZ CUAN — tugas mudah, saldo bertambah!"
+    )
+
+
+async def fixed_task_take_cb(update, context):
+    q = update.callback_query
+    await q.answer()
+    if not await callback_access(q, context):
+        return
+    key = q.data.split(":", 1)[1]
+    task = next((x for x in FIXED_TASKS if x["key"] == key), None)
+    if not task:
+        await q.message.reply_text("Tugas tidak ditemukan.")
+        return
+    history = await db.get_fixed_task_history(q.from_user.id)
+    if any(x["task_key"] == key and x["status"] in ("pending", "approved") for x in history):
+        await q.message.reply_text("Kamu sudah mengirim bukti untuk tugas ini.")
+        return
+    context.user_data["fixed_task_key"] = key
+    await q.message.reply_text("Silakan kirim screenshot/foto bukti tugas ini. Bot akan meneruskannya ke admin untuk diperiksa.")
+
+
+async def fixed_task_review_cb(update, context):
+    q = update.callback_query
+    await q.answer()
+    if q.from_user.id != config.FIXED_TASK_ADMIN_ID and not is_admin(q.from_user.id):
+        await q.answer("Khusus admin tugas tetap.", show_alert=True)
+        return
+    _, action, sid = q.data.split(":", 2)
+    status = "approved" if action == "approve" else "rejected"
+    sub = await db.get_fixed_task_submission(sid)
+    if not sub:
+        await q.message.reply_text("Bukti tugas tidak ditemukan.")
+        return
+    try:
+        reward = await db.review_fixed_task_submission(
+            sid, status, q.from_user.id,
+            None if status == "approved" else "Bukti belum sesuai ketentuan"
+        )
+        uid = int(sub["user_id"])
+        if status == "approved":
+            amount = int(reward or sub["reward"])
+            await context.bot.send_message(uid, f"✅ Bukti tugas tetap disetujui! Saldo bertambah {rupiah(amount)}.")
+            await q.message.reply_text(f"Reward {rupiah(amount)} berhasil ditambahkan ke saldo pengguna.")
+        else:
+            await context.bot.send_message(uid, "❌ Bukti tugas tetap ditolak. Silakan periksa instruksi dan kirim ulang bukti yang benar.")
+            await q.message.reply_text("Bukti ditolak. Pengguna dapat mengirim ulang tugas ini.")
+        await q.edit_message_reply_markup(None)
+    except Exception as e:
+        log.exception("fixed task review failed")
+        await q.message.reply_text(f"Gagal memproses bukti: {str(e)[:160]}")
+
+
 PLATFORM_TYPES = {
     "TikTok": ["Follow", "Like", "Komen", "Share", "Nonton"],
     "Instagram": ["Follow", "Like", "Komen", "Save"],
