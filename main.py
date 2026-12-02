@@ -575,7 +575,7 @@ async def task_confirm_cb(update, context):
         context.user_data.pop("task_state", None)
         await q.message.reply_text("Tugas admin berhasil dibuat tanpa tagihan advertiser." if free_task else "Tugas berhasil dibuat dan saldo dipotong.")
         try:
-            await context.bot.send_message(config.PROMO_CHANNEL_ID, f"📌 <b>TUGAS BARU SIAP DIKERJAKAN</b>\n{d['title']}\n💰 Reward: {rupiah(d['harga'])} per tugas\n📦 Slot tersedia: {d['sisa_kuota']}\n🔗 Link: {d['link']}", parse_mode="HTML", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⚡ KERJAKAN TUGAS SEKARANG", url=f"https://t.me/{config.BOT_USERNAME}?start=promo")]]))
+            await context.bot.send_message(config.PROMO_CHANNEL_ID, f"📌 TUGAS BARU SIAP DIKERJAKAN\n{d['title']}\n💰 Reward: {rupiah(d['harga'])} per tugas\n📦 Slot tersedia: {d['sisa_kuota']}\n🔗 Link: {d['link']}", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⚡ KERJAKAN TUGAS SEKARANG", url=f"https://t.me/{config.BOT_USERNAME}?start=promo")]]))
         except Exception: log.exception("channel task announcement")
     except Exception as e:
         log.exception("task payment")
@@ -897,18 +897,18 @@ async def promo_fixed_task(context):
     try:
         task = random.choice(FIXED_TASKS)
         message = (
-            "💸 <b>MAU TAMBAH SALDO?</b> 💸\n"
+            "💸 MAU TAMBAH SALDO? 💸\n"
             "Ada tugas ringan yang bisa kamu kerjakan sekarang!\n\n"
-            f"📌 <b>{task['title']}</b>\n"
-            "💰 Reward: <b>Rp400–Rp600</b> per bukti yang disetujui\n"
-            "♾️ Slot: <b>UNLIMITED</b>\n"
+            f"📌 {task['title']}\n"
+            "💰 Reward: Rp400–Rp600 per bukti yang disetujui\n"
+            "♾️ Slot: UNLIMITED\n"
             f"🔗 Link tugas: {task['link']}\n\n"
             "📸 Kerjakan, screenshot bukti, lalu kirim melalui bot.\n"
             "Saldo masuk setelah admin menyetujui bukti.\n"
             "👇 Tekan tombol di bawah untuk mulai!"
         )
         await context.bot.send_message(
-            config.PROMO_CHANNEL_ID, message, parse_mode="HTML",
+            config.PROMO_CHANNEL_ID, message,
             reply_markup=InlineKeyboardMarkup([[
                 InlineKeyboardButton("⚡ KERJAKAN TUGAS SEKARANG", url=f"https://t.me/{config.BOT_USERNAME}?start=promo")
             ]])
