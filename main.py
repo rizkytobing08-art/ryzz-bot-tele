@@ -157,6 +157,29 @@ async def activate_referral_and_notify(context, user_id):
         f"└ Waktu      : {now_wib}</code>\n\n"
         "✦ Ajak teman lagi untuk menambah cuan! ✦"
     )
+    # Kirim notifikasi pribadi kepada pengundang saat referral benar-benar berhasil dibayar.
+    referred_username_text = f"@{referred_username}" if referred_username else "Tidak ada"
+    inviter_notice = (
+        "🎉 <b>SELAMAT! 1 TEMAN BERHASIL KAMU UNDANG</b> 🎉\n"
+        "━━━━━━━━━━━━━━━━━━━━\n"
+        "👥 <b>REFERRAL BERHASIL</b>\n\n"
+        "✨ Satu teman berhasil bergabung melalui link referral kamu dan seluruh syarat join sudah terpenuhi.\n\n"
+        "👤 <b>DETAIL TEMAN</b>\n"
+        f"🆔 ID Telegram : <code>{user_id}</code>\n"
+        f"🔖 Username : {html.escape(referred_username_text)}\n"
+        f"💰 Bonus referral : <b>+{bonus}</b>\n"
+        f"📊 Total referral berhasil : <b>{stats['valid']} orang</b>\n"
+        f"🕒 Waktu : {html.escape(now_wib)}\n"
+        "━━━━━━━━━━━━━━━━━━━━\n"
+        "💎 <b>Bonus sudah ditambahkan ke saldo kamu.</b>\n\n"
+        "🚀 Terus bagikan link referral kamu dan ajak lebih banyak teman untuk bergabung bersama RyzzCuan!\n"
+        "❤️ Terima kasih sudah menjadi bagian dari RyzzCuan."
+    )
+    try:
+        await context.bot.send_message(chat_id=referrer_id, text=inviter_notice, parse_mode="HTML")
+    except TelegramError:
+        log.exception("Gagal mengirim notifikasi referral pribadi ke pengundang %s", referrer_id)
+
     try:
         await context.bot.send_message(chat_id=channel_id, text=notice, parse_mode="HTML")
     except TelegramError:
