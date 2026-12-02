@@ -26,7 +26,7 @@ FIXED_TASK_ADMIN_ID = int(os.getenv("FIXED_TASK_ADMIN_ID", "9197034086"))
 
 # Grup dan channel wajib
 GROUP_ID = os.getenv("GROUP_ID", "").strip()
-CHANNEL_ID = os.getenv("CHANNEL_ID", "").strip()
+CHANNEL_ID = os.getenv("CHANNEL_ID", "@inpocuanryzz").strip()
 
 GROUP_LINK = os.getenv(
     "GROUP_LINK",
