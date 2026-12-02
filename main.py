@@ -42,6 +42,28 @@ def notif_transaksi(judul, txid, nama, jumlah, metode, status, catatan=""):
         f"{catatan}\n"
         "━━━━━━━━━━━━━━━━━━━━"
     )
+
+def hitung_lama_acc(created_at):
+    """Hitung durasi sejak penarikan diajukan sampai admin menekan ACC."""
+    try:
+        awal = datetime.fromisoformat(str(created_at).replace("Z", "+00:00"))
+        zona = ZoneInfo(config.TIMEZONE)
+        if awal.tzinfo is None:
+            awal = awal.replace(tzinfo=zona)
+        akhir = datetime.now(zona)
+        total = max(0, int((akhir - awal.astimezone(zona)).total_seconds()))
+        hari, sisa = divmod(total, 86400)
+        jam, sisa = divmod(sisa, 3600)
+        menit, detik = divmod(sisa, 60)
+        bagian = []
+        if hari: bagian.append(f"{hari} hari")
+        if jam: bagian.append(f"{jam} jam")
+        if menit: bagian.append(f"{menit} menit")
+        if detik or not bagian: bagian.append(f"{detik} detik")
+        return " ".join(bagian)
+    except Exception:
+        log.exception("Gagal menghitung durasi ACC penarikan")
+        return "tidak diketahui"
 def locked():
     return decor("🔒 AKUN TERKUNCI") + "\nKamu wajib join 1 Group dan 2 Channel dulu untuk mengaktifkan akun."
 
@@ -1244,11 +1266,12 @@ async def transaction_cb(update,context):
                     "❌ DITOLAK ADMIN", "📢 Silakan hubungi admin untuk informasi lebih lanjut."))
         elif kind=="withdraw":
             if action=="ok":
+                lama_acc = hitung_lama_acc(tx.get("created_at"))
                 await db.approve_withdraw(txid); await context.bot.send_message(uid, f"Penarikan {rupiah(amount)} ke {tx.get('metode_penarikan') or 'rekening'} {tx['nomor_dana']} berhasil! Terima kasih sudah menggunakan RyzzCuan Bot.")
                 await context.bot.send_message(config.PROMO_CHANNEL_ID, notif_transaksi(
                     "WITHDRAWAL SUCCESS", txid, f"ID {uid}", amount,
                     tx.get("metode_penarikan") or "Transfer", "✅ BERHASIL DIKIRIM",
-                    "📢 Dana masuk maksimal 5 menit setelah admin menyelesaikan transfer."))
+                    f"⏱️ Waktu ACC admin: {lama_acc} sejak pengajuan penarikan."))
             else:
                 await db.reject_withdraw(txid,"Ditolak oleh admin")
                 await context.bot.send_message(uid,f"❌ Penarikan {rupiah(amount)} ditolak. Saldo {rupiah(amount)} sudah dikembalikan.")
