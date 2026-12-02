@@ -208,6 +208,21 @@ async def get_fixed_task_history(user_id):
     return await _run(call)
 
 
+async def get_fixed_tasks_enabled():
+    def call():
+        rows_ = (_db.table("bot_settings").select("value")
+                 .eq("key", "fixed_tasks_enabled").limit(1).execute().data or [])
+        return rows_[0]["value"].lower() == "true" if rows_ else True
+    return await _run(call)
+
+
+async def set_fixed_tasks_enabled(enabled):
+    value = "true" if enabled else "false"
+    return await _run(lambda: _db.table("bot_settings").upsert({
+        "key": "fixed_tasks_enabled", "value": value
+    }, on_conflict="key").execute().data)
+
+
 async def submit_fixed_task(task_key, user_id, reward, photo_id, proof_text):
     def call():
         return _db.rpc("submit_fixed_task", {
