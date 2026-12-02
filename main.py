@@ -920,7 +920,21 @@ async def create_deposit(q,context,amount):
         await q.message.reply_text("Nominal deposit harus Rp1.000–Rp100.000."); return
     pending=await db.get_pending_deposits()
     if any(int(x["user_id"])==q.from_user.id for x in pending):
-        await q.message.reply_text("Kamu masih punya deposit yang menunggu proses."); return
+        await q.message.reply_text(
+            "✦ Bukti deposit sebelumnya masih menunggu pemeriksaan admin. "
+            "Deposit baru bisa dibuat setelah admin menyetujui atau menolak bukti tersebut. "
+            "Hubungi @ryzzoffc jika transaksi itu sudah dibatalkan."
+        )
+        return
+    # Bersihkan QRIS lama yang belum dibayar, termasuk transaksi yatim akibat sesi bot terputus.
+    stale = await db.get_unpaid_deposits_for_user(q.from_user.id)
+    for old_tx in stale:
+        if old_tx.get("qris_message_id"):
+            try:
+                await context.bot.delete_message(q.from_user.id, int(old_tx["qris_message_id"]))
+            except TelegramError:
+                pass
+        await db.delete_transaction(old_tx["id"])
     tx=await db.create_transaction(q.from_user.id,"deposit",amount,"menunggu_bukti")
     try:
         if os.path.isfile(config.OWNER_QRIS_PHOTO):
