@@ -980,17 +980,22 @@ async def deposit_cb(update, context):
             tx = unpaid[0] if unpaid else None
             txid = tx.get("id") if tx else None
         if tx and int(tx.get("user_id", 0)) == q.from_user.id and tx.get("status") == "menunggu_bukti":
-            # Hapus record QRIS yang belum dibayar secara langsung. Tidak bergantung
-            # pada nama kolom jenis/status tambahan di database.
-            await db.delete_user_unpaid_deposit(txid, q.from_user.id)
-            if tx.get("qris_message_id"):
-                try:
-                    await context.bot.delete_message(q.from_user.id, int(tx["qris_message_id"]))
-                except TelegramError:
-                    pass
+            # Batalkan semua QRIS belum dibayar milik user, termasuk record lama
+            # yang mungkin tertinggal setelah chat atau sesi bot terhapus.
+            unpaid = await db.get_unpaid_deposits_for_user(q.from_user.id)
+            for old_tx in unpaid:
+                if old_tx.get("qris_message_id"):
+                    try:
+                        await context.bot.delete_message(q.from_user.id, int(old_tx["qris_message_id"]))
+                    except TelegramError:
+                        pass
+            deleted = await db.delete_all_user_unpaid_deposits(q.from_user.id)
             for key in ("deposit_tx", "deposit_state"):
                 context.user_data.pop(key, None)
-            await q.message.reply_text("✦ Deposit berhasil dibatalkan. Kamu sekarang bisa langsung membuat deposit baru.")
+            if deleted:
+                await q.message.reply_text("✦ Deposit berhasil dibatalkan. Kamu sekarang bisa langsung membuat deposit baru.")
+            else:
+                await q.message.reply_text("✦ QRIS lama sudah tidak aktif. Silakan buat deposit baru.")
         elif tx and int(tx.get("user_id", 0)) == q.from_user.id and tx.get("status") == "pending":
             await q.message.reply_text("✦ Bukti deposit sudah dikirim dan sedang menunggu pemeriksaan admin. Hubungi admin jika perlu pembatalan.")
         else:
@@ -1016,36 +1021,19 @@ async def create_deposit(q,context,amount):
             "Hubungi @ryzzoffc jika transaksi itu sudah dibatalkan."
         )
         return
-    # Pertahankan QRIS aktif. Hanya hapus transaksi yang sudah melewati masa berlaku 15 menit.
+    # Jika user memulai deposit baru, QRIS lama yang belum dibayar dianggap ditinggalkan.
+    # Hapus semuanya agar chat yang terhapus / sesi bot yang hilang tidak mengunci akun.
     unpaid = await db.get_unpaid_deposits_for_user(q.from_user.id)
-    now_utc = datetime.now(timezone.utc)
     for old_tx in unpaid:
-        created_raw = old_tx.get("created_at")
-        expired = False
-        if created_raw:
+        if old_tx.get("qris_message_id"):
             try:
-                created_at = datetime.fromisoformat(str(created_raw).replace("Z", "+00:00"))
-                if created_at.tzinfo is None:
-                    created_at = created_at.replace(tzinfo=timezone.utc)
-                expired = (now_utc - created_at).total_seconds() >= 15 * 60
-            except (TypeError, ValueError):
-                expired = False
-        if expired:
-            if old_tx.get("qris_message_id"):
-                try:
-                    await context.bot.delete_message(q.from_user.id, int(old_tx["qris_message_id"]))
-                except TelegramError:
-                    pass
-            await db.delete_transaction(old_tx["id"])
-            continue
-        context.user_data["deposit_tx"] = old_tx["id"]
-        context.user_data["deposit_state"] = "awaiting_payment"
-        await q.message.reply_text(
-            "✦ Kamu masih memiliki QRIS deposit yang aktif.\n"
-            "Selesaikan pembayaran pada QRIS sebelumnya atau tekan BATALKAN.\n"
-            "Kamu bisa membuat deposit baru setelah QRIS dibatalkan atau masa berlaku 15 menit habis."
-        )
-        return
+                await context.bot.delete_message(q.from_user.id, int(old_tx["qris_message_id"]))
+            except TelegramError:
+                pass
+    if unpaid:
+        await db.delete_all_user_unpaid_deposits(q.from_user.id)
+        context.user_data.pop("deposit_tx", None)
+        context.user_data.pop("deposit_state", None)
     # Kode pendek 8 digit disimpan pada transaksi agar tetap sama saat dipakai ulang.
     deposit_code = f"{random.randint(0, 99999999):08d}"
     tx=await db.create_transaction(
