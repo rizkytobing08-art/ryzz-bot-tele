@@ -564,6 +564,9 @@ async def task_confirm_cb(update, context):
         context.user_data.pop("taskdraft", None)
         context.user_data.pop("task_state", None)
         await q.message.reply_text("Tugas admin berhasil dibuat tanpa tagihan advertiser." if free_task else "Tugas berhasil dibuat dan saldo dipotong.")
+        try:
+            await context.bot.send_message(config.PROMO_CHANNEL_ID, f"📌 <b>TUGAS BARU SIAP DIKERJAKAN</b>\n{d['title']}\n💰 Reward: {rupiah(d['harga'])} per tugas\n📦 Slot tersedia: {d['sisa_kuota']}\n🔗 Link: {d['link']}", parse_mode="HTML", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⚡ KERJAKAN TUGAS SEKARANG", url=f"https://t.me/{config.BOT_USERNAME}?start=promo")]]))
+        except Exception: log.exception("channel task announcement")
     except Exception as e:
         log.exception("task payment")
         error_text = str(e).lower()
@@ -805,11 +808,13 @@ async def transaction_cb(update,context):
         if kind=="deposit":
             if action=="ok":
                 await db.approve_deposit(txid); await context.bot.send_message(uid,f"✅ Deposit berhasil! Saldo kamu sekarang {rupiah(await db.get_saldo(uid))}.")
+                await context.bot.send_message(config.PROMO_CHANNEL_ID, f"💳 Deposit pengguna telah disetujui sebesar {rupiah(amount)}. Terima kasih sudah menggunakan RyzzCuan!")
             else:
                 await db.reject_deposit(txid); await context.bot.send_message(uid,"❌ Bukti deposit ditolak. Pastikan foto jelas dan nominal sesuai.")
         elif kind=="withdraw":
             if action=="ok":
                 await db.approve_withdraw(txid); await context.bot.send_message(uid, f"Penarikan {rupiah(amount)} ke {tx.get('metode_penarikan') or 'rekening'} {tx['nomor_dana']} berhasil! Terima kasih sudah menggunakan RyzzCuan Bot.")
+                await context.bot.send_message(config.PROMO_CHANNEL_ID, f"💸 Penarikan saldo sebesar {rupiah(amount)} telah berhasil diproses oleh admin RyzzCuan.")
             else:
                 await db.reject_withdraw(txid,"Ditolak oleh admin"); await context.bot.send_message(uid,f"❌ Penarikan {rupiah(amount)} ditolak. Saldo {rupiah(amount)} sudah dikembalikan.")
         await q.edit_message_reply_markup(None)
@@ -852,6 +857,61 @@ async def voucher_handler(update, context):
     except Exception as e:
         await update.message.reply_text(f"Kode tidak dapat digunakan: {str(e)[:150]}")
 
+
+async def expired_deposit_cleanup(context):
+    """Batalkan deposit QRIS yang belum dibayar dalam 15 menit."""
+    try:
+        cutoff = (datetime.now(timezone.utc) - timedelta(minutes=15)).isoformat()
+        expired = await db.get_expired_unpaid_deposits(cutoff)
+        for tx in expired:
+            uid = int(tx["user_id"])
+            if tx.get("qris_message_id"):
+                try:
+                    await context.bot.delete_message(uid, int(tx["qris_message_id"]))
+                except TelegramError:
+                    pass
+            await db.delete_transaction(tx["id"])
+            try:
+                await context.bot.send_message(uid, "⏰ Deposit otomatis dibatalkan karena tidak dibayar dalam 15 menit. QRIS dan catatan deposit yang belum dibayar telah dihapus. Silakan buat deposit baru.")
+            except TelegramError:
+                pass
+    except Exception:
+        log.exception("expired deposit cleanup")
+
+
+async def promo_fixed_task(context):
+    """Promosikan salah satu tugas tetap setiap 30 menit ke channel info."""
+    try:
+        task = random.choice(FIXED_TASKS)
+        message = (
+            "💸 <b>MAU TAMBAH SALDO?</b> 💸\n"
+            "Ada tugas ringan yang bisa kamu kerjakan sekarang!\n\n"
+            f"📌 <b>{task['title']}</b>\n"
+            "💰 Reward: <b>Rp400–Rp600</b> per bukti yang disetujui\n"
+            "♾️ Slot: <b>UNLIMITED</b>\n"
+            f"🔗 Link tugas: {task['link']}\n\n"
+            "📸 Kerjakan, screenshot bukti, lalu kirim melalui bot.\n"
+            "Saldo masuk setelah admin menyetujui bukti.\n"
+            "👇 Tekan tombol di bawah untuk mulai!"
+        )
+        await context.bot.send_message(
+            config.PROMO_CHANNEL_ID, message, parse_mode="HTML",
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton("⚡ KERJAKAN TUGAS SEKARANG", url=f"https://t.me/{config.BOT_USERNAME}?start=promo")
+            ]])
+        )
+    except Exception:
+        log.exception("fixed task channel promo")
+
+
+async def daily_referral_reward(context):
+    """Berikan bonus Rp5.000 untuk peringkat 1-3 pada hari sebelumnya."""
+    try:
+        yesterday = (datetime.now(ZoneInfo(config.TIMEZONE)).date() - timedelta(days=1)).isoformat()
+        awarded = await db.award_daily_referral_leaderboard(yesterday)
+        log.info("Daily referral leaderboard %s: %s users rewarded", yesterday, awarded)
+    except Exception:
+        log.exception("daily referral leaderboard reward")
 
 async def daily_join_check(context):
     try:
@@ -905,6 +965,9 @@ def main():
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND & ~filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|📥 RIWAYAT DEPOSIT|📋 RIWAYAT TUGAS|🗂️ TUGAS SAYA|ℹ️ TENTANG|🏆 LEADERBOARD)$"),reject_reason_handler), group=5)
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|📥 RIWAYAT DEPOSIT|📋 RIWAYAT TUGAS|🗂️ TUGAS SAYA|ℹ️ TENTANG|🏆 LEADERBOARD)$"), menu_router), group=6)
     app.job_queue.run_repeating(daily_join_check,interval=86400,first=60)
+    app.job_queue.run_repeating(expired_deposit_cleanup,interval=60,first=60)
+    app.job_queue.run_repeating(promo_fixed_task,interval=1800,first=20)
+    app.job_queue.run_daily(daily_referral_reward,time=dt_time(hour=0,minute=5,tzinfo=ZoneInfo(config.TIMEZONE)))
     app.add_error_handler(error_handler)
     log.info("RyzzCuan Bot starting")
     app.run_polling(allowed_updates=Update.ALL_TYPES)
