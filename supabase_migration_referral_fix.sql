@@ -1,8 +1,8 @@
 -- Perbaikan referral RyzzCuan:
 -- 1) Bayar setelah semua join wajib diverifikasi (tanpa syarat menyelesaikan tugas).
--- 2) Gunakan nominal komisi pada referrals. Default nominal baru Rp800.
-alter table public.referrals alter column komisi set default 800;
-update public.referrals set komisi = 800 where status = 'pending';
+-- 2) Gunakan nominal komisi pada referrals. Default nominal baru Rp1.500.
+alter table public.referrals alter column komisi set default 1500;
+update public.referrals set komisi = 1500 where status = 'pending';
 
 create or replace function public.pay_referral_if_eligible(p_user_id bigint)
 returns boolean language plpgsql security definer set search_path=public as $$
@@ -25,7 +25,7 @@ begin
  select * into r from referrals where referred_id=p_user_id for update;
  if not found then
    insert into referrals(referrer_id,referred_id,komisi,status,group_joined,channel_joined)
-   values(u.referral_by,p_user_id,800,'pending',true,true)
+   values(u.referral_by,p_user_id,1500,'pending',true,true)
    returning * into r;
  end if;
 
@@ -33,7 +33,7 @@ begin
    return false;
  end if;
 
- v_commission := greatest(coalesce(r.komisi, 800), 0);
+ v_commission := greatest(coalesce(r.komisi, 1500), 0);
  if v_commission = 0 then
    return false;
  end if;
