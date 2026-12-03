@@ -626,17 +626,30 @@ async def dice_game_cb(update, context):
         log.exception("Gagal menyimpan statistik mini game")
         total_plays = None
 
-    dice_faces = {1: "⚀", 2: "⚁", 3: "⚂", 4: "⚃", 5: "⚄", 6: "⚅"}
     result_label = "BESAR" if result == "big" else "KECIL"
+    dice_details = [
+        f"Dadu {index}: {value} — {'BESAR' if value >= 4 else 'KECIL'}"
+        for index, value in enumerate(dice_values, 1)
+    ]
+    matching_dice = sum(1 for category in categories if category == choice)
     if won and bonus_paid:
         outcome = "🎉 Tebakan BENAR! Bonus +Rp1.200 sudah masuk ke saldo."
     elif won:
         outcome = "🎉 Tebakan benar, tetapi bonus belum berhasil diproses. Silakan hubungi admin."
+    elif matching_dice:
+        outcome = (
+            f"ℹ️ Ada {matching_dice} dadu yang sesuai tebakanmu, tetapi hasil akhir ditentukan "
+            f"oleh suara terbanyak. Mayoritas dadu menunjukkan {result_label}, jadi tebakan "
+            "belum menang dan tidak mendapat bonus."
+        )
     else:
-        outcome = "🙂 Tebakan belum tepat. Coba lagi gratis!"
+        outcome = (
+            f"🙂 Tidak ada dadu yang sesuai tebakanmu. Hasil akhir {result_label}, "
+            "jadi tebakan belum tepat."
+        )
     stats_line = f"\nTotal lemparan: {total_plays}" if total_plays is not None else ""
     await q.message.reply_text(
-        f"🎲 HASIL LEMPAR DADU\n\nAngka animasi Telegram: {' + '.join(map(str, dice_values))}\nHasil: {result_label}\n"
+        f"🎲 HASIL LEMPAR DADU\n\n" + "\n".join(dice_details) + f"\n\nHasil akhir: {result_label}\n"
         f"Tebakan: {choice_label}\n\n{outcome}\n"
         f"💰 Saldo sekarang: {rupiah(saldo)}{stats_line}\n"
         f"🎲 Jumlah dadu: {len(dice_values)} (maksimal 3)",
