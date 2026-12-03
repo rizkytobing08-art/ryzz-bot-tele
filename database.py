@@ -64,6 +64,16 @@ async def kurang_saldo(user_id, amount):
         return _db.rpc("wallet_subtract", {"p_user_id": int(user_id), "p_amount": int(amount)}).execute().data
     return await _run(call)
 
+async def admin_cabut_saldo(user_id, amount, admin_id):
+    """Potong saldo worker dan catat audit transaksi secara atomik."""
+    def call():
+        return _db.rpc("admin_deduct_wallet", {
+            "p_user_id": int(user_id),
+            "p_amount": int(amount),
+            "p_admin_id": int(admin_id)
+        }).execute().data
+    return await _run(call)
+
 async def update_join_status(user_id, verified):
     def call():
         return _db.table("users").update({"is_verified_join": bool(verified)}).eq("id", int(user_id)).execute().data
