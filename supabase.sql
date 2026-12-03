@@ -26,7 +26,7 @@ create table if not exists public.transactions (
 );
 create table if not exists public.referrals (
  id uuid primary key default gen_random_uuid(), referrer_id bigint not null references public.users(id),
- referred_id bigint not null unique references public.users(id), komisi int not null default 800,
+ referred_id bigint not null unique references public.users(id), komisi int not null default 1500,
  status text not null default 'pending', group_joined boolean default false,
  channel_joined boolean default false, created_at timestamptz not null default now()
 );
@@ -192,7 +192,7 @@ begin
  select * into r from referrals where referred_id=p_user_id for update;
  if not found then
    insert into referrals(referrer_id,referred_id,komisi,status,group_joined,channel_joined)
-   values(u.referral_by,p_user_id,800,'pending',true,true)
+   values(u.referral_by,p_user_id,1500,'pending',true,true)
    returning * into r;
  end if;
 
@@ -200,7 +200,7 @@ begin
    return false;
  end if;
 
- v_commission := greatest(coalesce(r.komisi, 800), 0);
+ v_commission := greatest(coalesce(r.komisi, 1500), 0);
  if v_commission = 0 then
    return false;
  end if;
