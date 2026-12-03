@@ -392,22 +392,6 @@ async def menu_router(update, context):
             parse_mode="HTML",
             reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("💸 TARIK SALDO", callback_data="wd:start")]])
         )
-    elif text == "🎲 MINI GAME":
-        credit = await db.get_dice_credit(uid)
-        await send_menu_reply(update, context,
-            f"{decor('🎲 MINI GAME DADU')}\n\n"
-            f"🎟️ Kredit permainan: Rp{int(credit):,}\n\n"
-            "Pilih BESAR atau KECIL, lalu pilih nominal kredit virtual. "
-            "Menang mendapat total pengembalian 2x taruhan; kalah mengurangi kredit permainan.\n"
-            "Kredit ini hanya untuk hiburan, tidak dapat ditarik atau dipindahkan ke Dompet. Maksimal 3 dadu per ronde.",
-            reply_markup=InlineKeyboardMarkup([
-                [InlineKeyboardButton("🔴 BESAR", callback_data="dice:big"),
-                 InlineKeyboardButton("🔵 KECIL", callback_data="dice:small")],
-                [InlineKeyboardButton("🎟️ SALDO POIN", callback_data="dice:balance"),
-                 InlineKeyboardButton("⭐ STATISTIK", callback_data="dice:stats")],
-                [InlineKeyboardButton("🏆 TOP PEMAIN", callback_data="dice:top")]
-            ])
-        )
     elif text == "💳 DEPOSIT":
         await deposit_menu(update, context)
     elif text == "🎟️ KODE PENUKARAN":
