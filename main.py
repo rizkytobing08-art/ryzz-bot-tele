@@ -507,7 +507,7 @@ async def take_task(update, context):
     if int(t["owner_id"]) == q.from_user.id:
         await q.message.reply_text("Kamu nggak bisa ambil tugas buatan sendiri."); return
     if await db.has_user_submitted_task(q.from_user.id, tid):
-        await q.message.reply_text("Kamu sudah pernah mengerjakan tugas ini. Setiap worker hanya bisa mengerjakan tugas yang sama satu kali.")
+        await q.message.reply_text("Tugas ini sedang menunggu pemeriksaan atau sudah pernah kamu setujui. Tugas yang ditolak akan tersedia kembali.")
         return
     context.user_data["submission_task"] = tid
     context.user_data["task_proof_state"] = False
