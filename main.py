@@ -212,6 +212,26 @@ async def ensure_access(update, context, create=False):
         log.exception("referral activation/notification failed for user %s", user.id)
     return True
 
+async def clear_menu_messages(context, chat_id):
+    """Hapus halaman menu bot sebelumnya; pesan transaksi/penarikan tidak disimpan di daftar ini."""
+    message_ids = context.user_data.pop("menu_message_ids", [])
+    for message_id in message_ids:
+        try:
+            await context.bot.delete_message(chat_id=chat_id, message_id=message_id)
+        except TelegramError:
+            pass
+
+
+async def send_menu_reply(update, context, *args, **kwargs):
+    """Kirim halaman menu dan simpan ID agar dapat dibersihkan saat pindah menu."""
+    message = await update.message.reply_text(*args, **kwargs)
+    ids = context.user_data.setdefault("menu_message_ids", [])
+    ids.append(message.message_id)
+    # Batasi daftar agar data sesi tidak tumbuh tanpa batas.
+    context.user_data["menu_message_ids"] = ids[-30:]
+    return message
+
+
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     u = update.effective_user
     ref = None
@@ -221,7 +241,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await db.create_user(u.id, u.username, u.first_name, ref)
     if not await ensure_access(update, context):
         return
-    await update.message.reply_text(decor("💎 RYZZCUAN BOT") + "\nHalo! Selamat datang di RyzzCuan Bot. Gunakan tombol menu kapan saja.", reply_markup=keyboard())
+    await clear_menu_messages(context, update.effective_chat.id)
+    await send_menu_reply(update, context, decor("💎 RYZZCUAN BOT") + "\nHalo! Selamat datang di RyzzCuan Bot. Gunakan tombol menu kapan saja.", reply_markup=keyboard())
 
 async def check_join_cb(update, context):
     q = update.callback_query
@@ -248,6 +269,7 @@ async def history_redeem_router(update, context):
     """Handler khusus untuk redeem dan riwayat agar selalu mendapat balasan."""
     if not await ensure_access(update, context):
         return
+    await clear_menu_messages(context, update.effective_chat.id)
     text = (update.message.text or "").strip()
     uid = update.effective_user.id
     # Tekan menu selalu mengakhiri sesi input WD agar teks tombol tidak dianggap nominal.
@@ -255,7 +277,7 @@ async def history_redeem_router(update, context):
         context.user_data.pop(key, None)
     try:
         if text == "🎟️ KODE PENUKARAN":
-            await update.message.reply_text(
+            await send_menu_reply(update, context, 
                 f"{decor('🎟️ KODE REDEEM')}\n\n"
                 "✦ Belum ada kode redeem yang tersedia. ✦"
             )
@@ -273,7 +295,7 @@ async def history_redeem_router(update, context):
                 for x in txs
             ]
             body = "\n\n".join(lines) if lines else "Belum ada transaksi yang berjalan."
-            await update.message.reply_text(f"{decor('📥 RIWAYAT DEPOSIT')}\n\n{body}")
+            await send_menu_reply(update, context, f"{decor('📥 RIWAYAT DEPOSIT')}\n\n{body}")
         elif text == "📤 RIWAYAT PENARIKAN":
             txs = await db.get_user_withdraw_history(uid, 20)
             labels = {
@@ -287,13 +309,14 @@ async def history_redeem_router(update, context):
                 for x in txs
             ]
             body = "\n\n".join(lines) if lines else "Belum ada riwayat yang berlaku."
-            await update.message.reply_text(f"{decor('📤 RIWAYAT PENARIKAN')}\n\n{body}")
+            await send_menu_reply(update, context, f"{decor('📤 RIWAYAT PENARIKAN')}\n\n{body}")
     except Exception:
         log.exception("Gagal memproses menu %r untuk user %s", text, uid)
-        await update.message.reply_text("Maaf, menu belum dapat dimuat. Coba lagi sebentar.")
+        await send_menu_reply(update, context, "Maaf, menu belum dapat dimuat. Coba lagi sebentar.")
 
 async def menu_router(update, context):
     if not await ensure_access(update, context): return
+    await clear_menu_messages(context, update.effective_chat.id)
     for key in ("task_state", "taskdraft", "deposit_state", "deposit_tx", "wd_state", "wd_amount", "wd_number", "wd_method", "wd_waiting_number", "redeem_wait", "fixed_task_key", "submission_task"):
         context.user_data.pop(key, None)
     text = update.message.text
@@ -306,7 +329,7 @@ async def menu_router(update, context):
         if available_fixed:
             # Satu klik Ambil Tugas memberikan tepat satu tugas tetap secara acak.
             fixed = random.choice(available_fixed)
-            await update.message.reply_text(
+            await send_menu_reply(update, context, 
                 build_fixed_task_guide(fixed),
                 reply_markup=InlineKeyboardMarkup([
                     [InlineKeyboardButton("⚡ KERJAKAN TUGAS INI", callback_data=f"fixedtake:{fixed['key']}")],
@@ -322,7 +345,7 @@ async def menu_router(update, context):
             msg = (decor("📌 TUGAS TERSEDIA") + f"\n✦ {t['title']}\nPlatform: {t['platform']}\n"
                    f"Harga: {rupiah(t['harga'])}\n✦ Slot tersedia: {t['sisa_kuota']}\nCara: {t['cara']}\n"
                    f"Bukti: {t['bukti_perlu']}\nLink: {t['link']}")
-            await update.message.reply_text(msg, parse_mode="Markdown",
+            await send_menu_reply(update, context, msg, parse_mode="Markdown",
                 reply_markup=InlineKeyboardMarkup([
                     [InlineKeyboardButton("⚡ AMBIL", callback_data=f"take:{t['id']}")],
                     [InlineKeyboardButton("🗂️ TUGAS SAYA", callback_data="my_tasks")]
@@ -333,13 +356,13 @@ async def menu_router(update, context):
                 empty_text = "Daftar tugas sedang dijeda dan belum ada tugas lain yang tersedia."
             else:
                 empty_text = "Kamu sudah mengirim semua tugas yang tersedia. Terima kasih! ✦"
-            await update.message.reply_text(
+            await send_menu_reply(update, context, 
                 empty_text,
                 reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🗂️ TUGAS SAYA", callback_data="my_tasks")]])
             )
     elif text == "💎 BUAT TUGAS":
         context.user_data.clear()
-        await update.message.reply_text(decor("📝 BUAT TUGAS BARU") + "\n🌐 Pilih platform dan jenis aktivitas. Setelah itu kirim link atau username tujuan sesuai pesanan promosi kamu; bayaran dan kuota diatur otomatis.",
+        await send_menu_reply(update, context, decor("📝 BUAT TUGAS BARU") + "\n🌐 Pilih platform dan jenis aktivitas. Setelah itu kirim link atau username tujuan sesuai pesanan promosi kamu; bayaran dan kuota diatur otomatis.",
             reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🎵 TikTok", callback_data="plat:TikTok"),
             InlineKeyboardButton("📸 Instagram", callback_data="plat:Instagram")],
             [InlineKeyboardButton("✈️ Telegram", callback_data="plat:Telegram"),
@@ -347,7 +370,7 @@ async def menu_router(update, context):
     elif text == "💰 DOMPET":
         saldo = await db.get_saldo(uid); u = await db.get_user(uid)
         vouchers = await db.get_user_vouchers(uid)
-        await update.message.reply_text(
+        await send_menu_reply(update, context, 
             f"{decor('💰 DOMPET RYZZCUAN')}\n\n"
             "╭───────────────\n"
             f"│ 💵 <b>SALDO TERSEDIA</b>\n"
@@ -370,7 +393,7 @@ async def menu_router(update, context):
             reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("💸 TARIK SALDO", callback_data="wd:start")]])
         )
     elif text == "🎲 MINI GAME":
-        await update.message.reply_text(
+        await send_menu_reply(update, context, 
             f"{decor('🎲 MINI GAME DADU')}\n\n"
             "Pilih tebakanmu, lalu bot mengirim animasi dadu 🎲 bawaan Telegram.\n"
             "Bot membaca angka dari hasil animasi. Jika kategorinya campuran, dadu dilempar ulang.\n\n"
@@ -387,7 +410,7 @@ async def menu_router(update, context):
     elif text == "💳 DEPOSIT":
         await deposit_menu(update, context)
     elif text == "🎟️ KODE PENUKARAN":
-        await update.message.reply_text(
+        await send_menu_reply(update, context, 
             f"{decor('🎟️ KODE REDEEM')}\n\n"
             "✦ Belum ada kode redeem yang tersedia. ✦"
         )
@@ -403,7 +426,7 @@ async def menu_router(update, context):
             f"✦ {rupiah(x['jumlah'])}  |  {status_labels.get(x['status'], x['status'])}\n  {x['created_at'][:16]}"
             for x in txs
         ]
-        await update.message.reply_text(
+        await send_menu_reply(update, context, 
             f"{decor('📥 RIWAYAT DEPOSIT')}\n\n"
             + ("\n\n".join(lines) if lines else "Belum ada riwayat yang berlaku.")
         )
@@ -418,7 +441,7 @@ async def menu_router(update, context):
             f"✦ {rupiah(x['jumlah'])}  |  {status_labels.get(x['status'], x['status'])}\n  {x['created_at'][:16]}"
             for x in txs
         ]
-        await update.message.reply_text(
+        await send_menu_reply(update, context, 
             f"{decor('📤 RIWAYAT PENARIKAN')}\n\n"
             + ("\n\n".join(lines) if lines else "Belum ada riwayat yang berlaku.")
         )
@@ -426,7 +449,7 @@ async def menu_router(update, context):
         stats = await db.referral_stats(uid)
         me = await context.bot.get_me()
         link = f"https://t.me/{me.username}?start=ref_{uid}"
-        await update.message.reply_text(
+        await send_menu_reply(update, context, 
             f"{decor('🌟 REFERRAL')}\n"
             f"Komisi: {rupiah(config.KOMISI_REFERRAL)} per teman yang berhasil aktif.\n\n"
             f"✦ Link undangan pribadi\n{link}\n\n"
@@ -440,7 +463,7 @@ async def menu_router(update, context):
     elif text == "ℹ️ TENTANG":
         stats = await db.get_user_activity_stats(uid)
         ref_stats = await db.referral_stats(uid)
-        await update.message.reply_text(
+        await send_menu_reply(update, context, 
             decor("ℹ️ TENTANG AKUN") +
             f"\n👤 Nama: {update.effective_user.first_name or '-'}" +
             f"\n🆔 ID Telegram: {uid}" +
@@ -465,7 +488,7 @@ async def menu_router(update, context):
             else:
                 lines.append(f"{i}. {label} — {item['count']} referral | Belum mencapai 10")
         prize_note = "Syarat hadiah: minimal 10 referral dalam sehari. Tiga peserta teratas yang memenuhi syarat mendapat hadiah: juara 1 Rp5.000, juara 2 Rp3.000, juara 3 Rp1.500."
-        await update.message.reply_text(decor("🏆 LEADERBOARD HARIAN") + "\n" + ("\n".join(lines) or "Belum ada referral hari ini.") + "\n\n" + prize_note)
+        await send_menu_reply(update, context, decor("🏆 LEADERBOARD HARIAN") + "\n" + ("\n".join(lines) or "Belum ada referral hari ini.") + "\n\n" + prize_note)
     else:
         return
 
