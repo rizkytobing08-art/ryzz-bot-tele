@@ -372,8 +372,8 @@ async def menu_router(update, context):
     elif text == "🎲 MINI GAME":
         await update.message.reply_text(
             f"{decor('🎲 MINI GAME DADU')}\n\n"
-            "Pilih tebakanmu, lalu bot melempar dua dadu otomatis.\n"
-            "Jika satu dadu kecil dan satu besar, lemparan diulang.\n\n"
+            "Pilih tebakanmu, lalu bot mengirim animasi dadu 🎲 bawaan Telegram.\n"
+            "Bot membaca angka dari hasil animasi. Jika kategorinya campuran, dadu dilempar ulang.\n\n"
             "🔴 BESAR: kedua dadu 4–6\n"
             "🔵 KECIL: kedua dadu 1–3\n\n"
             "🎁 Lempar gratis. Jika tebakan benar, bonus Rp50 otomatis masuk ke saldo dompet.",
@@ -562,7 +562,11 @@ async def dice_game_cb(update, context):
     choice_label = "BESAR (4–6)" if choice == "big" else "KECIL (1–3)"
     rerolls = 0
     while True:
-        die1, die2 = random.randint(1, 6), random.randint(1, 6)
+        # Gunakan animasi dadu resmi Telegram dan baca nilai hasil dari API.
+        first_dice_message = await q.message.reply_dice(emoji="🎲")
+        second_dice_message = await q.message.reply_dice(emoji="🎲")
+        die1 = first_dice_message.dice.value
+        die2 = second_dice_message.dice.value
         cat1 = "small" if die1 <= 3 else "big"
         cat2 = "small" if die2 <= 3 else "big"
         if cat1 == cat2:
@@ -598,8 +602,7 @@ async def dice_game_cb(update, context):
         outcome = "🙂 Tebakan belum tepat. Coba lagi gratis!"
     stats_line = f"\nTotal lemparan: {total_plays}" if total_plays is not None else ""
     await q.message.reply_text(
-        f"🎲 HASIL LEMPAR DADU\n\n{dice_faces[die1]} + {dice_faces[die2]}\n"
-        f"Angka: {die1} dan {die2}\nHasil: {result_label}\n"
+        f"🎲 HASIL LEMPAR DADU\n\nAngka animasi Telegram: {die1} + {die2}\nHasil: {result_label}\n"
         f"Tebakan: {choice_label}\n\n{outcome}\n"
         f"💰 Saldo sekarang: {rupiah(saldo)}{stats_line}\n"
         f"🔄 Lempar ulang campuran: {rerolls} kali",
