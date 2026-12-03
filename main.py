@@ -528,7 +528,7 @@ async def dice_game_cb(update, context):
         try:
             stats = await db.get_dice_game_stats(q.from_user.id)
             await q.message.reply_text(
-                f"⭐ STATISTIK MINI GAME\\nTotal lemparan: {stats['plays']}\\n"
+                f"⭐ STATISTIK MINI GAME\nTotal lemparan: {stats['plays']}\n"
                 f"Menang: {stats['wins']} | Kalah: {stats['losses']}"
             )
         except Exception:
@@ -546,7 +546,7 @@ async def dice_game_cb(update, context):
                 user = await db.get_user(item["user_id"])
                 label = ("@" + user["username"]) if user and user.get("username") else ((user or {}).get("first_name") or str(item["user_id"]))
                 lines.append(f"{i}. {html.escape(str(label))} — {item['wins']} menang")
-            await q.message.reply_text("🏆 TOP PEMAIN MINI GAME\\n\\n" + "\\n".join(lines), parse_mode="HTML")
+            await q.message.reply_text("🏆 TOP PEMAIN MINI GAME\n\n" + "\n".join(lines), parse_mode="HTML")
         except Exception:
             log.exception("Gagal memuat leaderboard mini game")
             await q.message.reply_text("Leaderboard mini game sedang belum tersedia.")
@@ -596,12 +596,12 @@ async def dice_game_cb(update, context):
         outcome = "🎉 Tebakan benar, tetapi bonus belum berhasil diproses. Silakan hubungi admin."
     else:
         outcome = "🙂 Tebakan belum tepat. Coba lagi gratis!"
-    stats_line = f"\\nTotal lemparan: {total_plays}" if total_plays is not None else ""
+    stats_line = f"\nTotal lemparan: {total_plays}" if total_plays is not None else ""
     await q.message.reply_text(
-        f"🎲 HASIL LEMPAR DADU\\n\\n{dice_faces[die1]} + {dice_faces[die2]}\\n"
-        f"Angka: {die1} dan {die2}\\nHasil: {result_label}\\n"
-        f"Tebakan: {choice_label}\\n\\n{outcome}\\n"
-        f"💰 Saldo sekarang: {rupiah(saldo)}{stats_line}\\n"
+        f"🎲 HASIL LEMPAR DADU\n\n{dice_faces[die1]} + {dice_faces[die2]}\n"
+        f"Angka: {die1} dan {die2}\nHasil: {result_label}\n"
+        f"Tebakan: {choice_label}\n\n{outcome}\n"
+        f"💰 Saldo sekarang: {rupiah(saldo)}{stats_line}\n"
         f"🔄 Lempar ulang campuran: {rerolls} kali",
         reply_markup=InlineKeyboardMarkup([
             [InlineKeyboardButton("🔴 BESAR", callback_data="dice:big"),
