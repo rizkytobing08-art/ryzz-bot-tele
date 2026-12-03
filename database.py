@@ -468,3 +468,17 @@ async def get_dice_game_leaderboard(limit=10):
                 .order("points", desc=True).order("wins", desc=True)
                 .limit(int(limit)).execute().data or [])
     return await _run(call)
+
+
+# Saldo kredit virtual mini game; terpisah dari saldo dompet.
+async def get_dice_credit(user_id):
+    def call():
+        return _db.rpc("dice_credit_get", {"p_user_id": int(user_id)}).execute().data
+    return await _run(call)
+
+async def play_dice_credit(user_id, stake, won):
+    def call():
+        return _db.rpc("dice_credit_play", {
+            "p_user_id": int(user_id), "p_stake": int(stake), "p_won": bool(won)
+        }).execute().data
+    return await _run(call)
