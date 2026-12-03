@@ -18,7 +18,6 @@ MENU = [
     ["💎 BUAT TUGAS", "💰 DOMPET"],
     ["💳 DEPOSIT", "🌟 REFERRAL"],
     ["🎟️ KODE PENUKARAN", "🏆 LEADERBOARD"],
-    ["🎲 MINI GAME"],
     ["📥 RIWAYAT DEPOSIT", "📤 RIWAYAT PENARIKAN"],
     ["ℹ️ TENTANG"],
 ]
@@ -1760,7 +1759,6 @@ def main():
     app.add_handler(CommandHandler("tugastetap",tugastetap_cmd, filters=filters.ChatType.PRIVATE))
     app.add_handler(CallbackQueryHandler(private_callback_guard), group=-1)
     app.add_handler(CallbackQueryHandler(check_join_cb,pattern="^check_join$"))
-    app.add_handler(CallbackQueryHandler(dice_game_cb,pattern="^dice:(big|small|stats|top)$"))
     app.add_handler(CallbackQueryHandler(take_task,pattern="^take:"))
     app.add_handler(CallbackQueryHandler(my_tasks_cb,pattern="^my_tasks$"))
     app.add_handler(CallbackQueryHandler(fixed_task_take_cb,pattern="^fixedtake:"))
@@ -1781,13 +1779,13 @@ def main():
     # preventing the next workflow/menu handler from seeing the same update.
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.PHOTO & ~filters.COMMAND,deposit_photo_handler), group=1)
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.PHOTO & ~filters.COMMAND,proof_handler), group=2)
-    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND & ~filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|📥 RIWAYAT DEPOSIT|📤 RIWAYAT PENARIKAN|ℹ️ TENTANG|🏆 LEADERBOARD|🎲 MINI GAME)$"),deposit_text_handler), group=1)
-    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND & ~filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|📥 RIWAYAT DEPOSIT|📤 RIWAYAT PENARIKAN|ℹ️ TENTANG|🏆 LEADERBOARD|🎲 MINI GAME)$"),wd_text_handler), group=2)
-    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND & ~filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|📥 RIWAYAT DEPOSIT|📤 RIWAYAT PENARIKAN|ℹ️ TENTANG|🏆 LEADERBOARD|🎲 MINI GAME)$"),task_text_handler), group=3)
-    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND & ~filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|📥 RIWAYAT DEPOSIT|📤 RIWAYAT PENARIKAN|ℹ️ TENTANG|🏆 LEADERBOARD|🎲 MINI GAME)$"),voucher_handler), group=4)
-    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND & ~filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|📥 RIWAYAT DEPOSIT|📤 RIWAYAT PENARIKAN|ℹ️ TENTANG|🏆 LEADERBOARD|🎲 MINI GAME)$"),reject_reason_handler), group=5)
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND & ~filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|📥 RIWAYAT DEPOSIT|📤 RIWAYAT PENARIKAN|ℹ️ TENTANG|🏆 LEADERBOARD)$"),deposit_text_handler), group=1)
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND & ~filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|📥 RIWAYAT DEPOSIT|📤 RIWAYAT PENARIKAN|ℹ️ TENTANG|🏆 LEADERBOARD)$"),wd_text_handler), group=2)
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND & ~filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|📥 RIWAYAT DEPOSIT|📤 RIWAYAT PENARIKAN|ℹ️ TENTANG|🏆 LEADERBOARD)$"),task_text_handler), group=3)
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND & ~filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|📥 RIWAYAT DEPOSIT|📤 RIWAYAT PENARIKAN|ℹ️ TENTANG|🏆 LEADERBOARD)$"),voucher_handler), group=4)
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND & ~filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|📥 RIWAYAT DEPOSIT|📤 RIWAYAT PENARIKAN|ℹ️ TENTANG|🏆 LEADERBOARD)$"),reject_reason_handler), group=5)
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.Regex(r"^(🎟️ KODE PENUKARAN|📥 RIWAYAT DEPOSIT|📤 RIWAYAT PENARIKAN)$"), history_redeem_router), group=0)
-    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|ℹ️ TENTANG|🏆 LEADERBOARD|🎲 MINI GAME)$"), menu_router), group=6)
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|ℹ️ TENTANG|🏆 LEADERBOARD)$"), menu_router), group=6)
     app.job_queue.run_repeating(daily_join_check,interval=86400,first=60)
     app.job_queue.run_repeating(expired_deposit_cleanup,interval=60,first=60)
     app.job_queue.run_repeating(promo_fixed_task,interval=1800,first=20)
