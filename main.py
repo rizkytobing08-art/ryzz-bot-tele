@@ -986,7 +986,6 @@ async def task_confirm_cb(update, context):
             await db.kurang_saldo(q.from_user.id, d["grand"])
             deducted = True
         payload = {k: d[k] for k in ("owner_id", "platform", "jenis_tugas", "title", "link", "cara", "bukti_perlu", "harga", "kuota", "sisa_kuota")}
-        payload["is_free"] = free_task
         task = await db.create_task(payload)
         task_created = True
         if not free_task:
