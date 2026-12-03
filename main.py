@@ -337,10 +337,13 @@ async def menu_router(update, context):
             )
             return
         tasks = await db.get_active_tasks()
+        submitted_task_ids = await db.get_user_submission_task_ids(uid)
+        available_tasks = [
+            t for t in tasks
+            if int(t["owner_id"]) != uid and str(t["id"]) not in submitted_task_ids
+        ]
         shown = 0
-        for t in tasks[:15]:
-            if int(t["owner_id"]) == uid:
-                continue
+        for t in available_tasks[:15]:
             msg = (decor("📌 TUGAS TERSEDIA") + f"\n✦ {t['title']}\nPlatform: {t['platform']}\n"
                    f"Harga: {rupiah(t['harga'])}\n✦ Slot tersedia: {t['sisa_kuota']}\nCara: {t['cara']}\n"
                    f"Bukti: {t['bukti_perlu']}\nLink: {t['link']}")
@@ -351,10 +354,10 @@ async def menu_router(update, context):
                 ]))
             shown += 1
         if not available_fixed and shown == 0:
-            if not fixed_enabled:
-                empty_text = "Daftar tugas sedang dijeda dan belum ada tugas lain yang tersedia."
-            else:
-                empty_text = "Kamu sudah mengirim semua tugas yang tersedia. Terima kasih! ✦"
+            empty_text = (
+                "Tidak ada tugas yang tersedia. Silakan membuat tugas, "
+                "atau tunggu admin menambah tugas."
+            )
             await send_menu_reply(update, context, 
                 empty_text,
                 reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🗂️ TUGAS SAYA", callback_data="my_tasks")]])
@@ -503,6 +506,9 @@ async def take_task(update, context):
         await q.message.reply_text("Tugas sudah tidak tersedia."); return
     if int(t["owner_id"]) == q.from_user.id:
         await q.message.reply_text("Kamu nggak bisa ambil tugas buatan sendiri."); return
+    if await db.has_user_submitted_task(q.from_user.id, tid):
+        await q.message.reply_text("Kamu sudah pernah mengerjakan tugas ini. Setiap worker hanya bisa mengerjakan tugas yang sama satu kali.")
+        return
     context.user_data["submission_task"] = tid
     context.user_data["task_proof_state"] = False
     await q.message.reply_text(
