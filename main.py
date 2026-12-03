@@ -1432,6 +1432,45 @@ async def wd_text_handler(update, context):
         reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("YA, TARIK", callback_data="wd:confirm"), InlineKeyboardButton("BATAL", callback_data="wd:cancel")]])
     )
 
+async def retry_admin_cmd(update, context):
+    """Kirim ulang notifikasi pengajuan WD yang sudah tersimpan di database."""
+    uid = update.effective_user.id
+    if not is_admin(uid):
+        await update.message.reply_text("Perintah ini khusus admin.")
+        return
+    txid = context.user_data.get("wd_pending_tx")
+    tx = await db.get_transaction(txid) if txid else None
+    if not tx:
+        pending = await db.get_pending_withdraws()
+        mine = [x for x in pending if int(x.get("user_id") or 0) == uid]
+        if mine:
+            tx = sorted(mine, key=lambda x: x.get("created_at") or "", reverse=True)[0]
+    if not tx:
+        await update.message.reply_text("Tidak ada pengajuan penarikan pending yang ditemukan.")
+        return
+    txid = str(tx["id"])
+    user = await db.get_user(tx.get("user_id"))
+    username = (user or {}).get("username") or "-"
+    try:
+        await send_admin_message(
+            context,
+            f"PENARIKAN BARU (KIRIM ULANG)\nUser: @{username} (ID: {tx['user_id']})\n"
+            f"Nominal: {rupiah(tx.get('jumlah') or 0)}\n"
+            f"Metode: {tx.get('metode_penarikan') or 'DANA'}\n"
+            f"Tujuan: {tx.get('nomor_dana') or '-'}\nID: {txid}",
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton("✅ SETUJUI / SUDAH TF", callback_data=f"withdraw:ok:{txid}"),
+                InlineKeyboardButton("TOLAK", callback_data=f"withdraw:no:{txid}")
+            ]])
+        )
+        context.user_data.pop("wd_pending_tx", None)
+        await update.message.reply_text("✦ Notifikasi pengajuan berhasil dikirim ulang ke admin.")
+    except Exception as exc:
+        log.exception("Gagal mengirim ulang notifikasi WD %s", txid)
+        context.user_data["wd_pending_tx"] = txid
+        await update.message.reply_text(f"Pengajuan tetap tersimpan, tetapi notifikasi admin belum terkirim: {str(exc)[:180]}")
+
+
 async def wd_confirm_cb(update, context):
     q = update.callback_query
     await q.answer()
@@ -1452,19 +1491,26 @@ async def wd_confirm_cb(update, context):
         await q.message.reply_text("Sesi penarikan berakhir. Ulangi dari menu Dompet.")
         return
     try:
-        tx = await db.create_withdraw(q.from_user.id, amount, number, method)
-        saldo = await db.get_saldo(q.from_user.id)
-        await q.message.reply_text(f"Pengajuan penarikan {rupiah(amount)} ke {method} {number} berhasil dikirim. Saldo sekarang {rupiah(saldo)}.")
+        tx = context.user_data.get("wd_pending_tx")
+        if not tx:
+            tx = await db.create_withdraw(q.from_user.id, amount, number, method)
+        context.user_data["wd_pending_tx"] = str(tx)
         await send_admin_message(
             context,
             f"PENARIKAN BARU\nUser: @{q.from_user.username or '-'} (ID: {q.from_user.id})\nNominal: {rupiah(amount)}\nMetode: {method}\nTujuan: {number}\nID: {tx}",
             reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ SETUJUI / SUDAH TF", callback_data=f"withdraw:ok:{tx}"), InlineKeyboardButton("TOLAK", callback_data=f"withdraw:no:{tx}")]])
         )
+        saldo = await db.get_saldo(q.from_user.id)
+        await q.message.reply_text(f"Pengajuan penarikan {rupiah(amount)} ke {method} {number} berhasil dikirim ke admin. Saldo sekarang {rupiah(saldo)}.")
     except Exception as e:
-        await q.message.reply_text(f"Pengajuan gagal: {str(e)[:160]}")
-    else:
-        for key in ("wd_state", "wd_amount", "wd_number", "wd_method"):
-            context.user_data.pop(key, None)
+        log.exception("Pengajuan WD tersimpan atau gagal diteruskan ke admin")
+        await q.message.reply_text(
+            f"Pengajuan mungkin sudah tersimpan, tetapi notifikasi admin gagal: {str(e)[:180]}\n"
+            "Jangan buat pengajuan baru. Gunakan /kirimulang untuk mencoba mengirim notifikasi lagi."
+        )
+        return
+    for key in ("wd_state", "wd_amount", "wd_number", "wd_method", "wd_pending_tx"):
+        context.user_data.pop(key, None)
 
 
 async def review_cb(update,context):
@@ -1694,6 +1740,7 @@ def main():
     app=Application.builder().token(config.BOT_TOKEN).build()
     app.add_handler(CommandHandler("start",start, filters=filters.ChatType.PRIVATE))
     app.add_handler(CommandHandler("testadmin", test_admin_cmd, filters=filters.ChatType.PRIVATE))
+    app.add_handler(CommandHandler("kirimulang", retry_admin_cmd, filters=filters.ChatType.PRIVATE))
     app.add_handler(CommandHandler("admin",admin_cmd, filters=filters.ChatType.PRIVATE))
     app.add_handler(CommandHandler("buatkode",buatkode_cmd, filters=filters.ChatType.PRIVATE))
     app.add_handler(CommandHandler("tugastetap",tugastetap_cmd, filters=filters.ChatType.PRIVATE))
