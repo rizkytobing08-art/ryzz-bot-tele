@@ -636,10 +636,10 @@ async def dice_game_cb(update, context):
         outcome = "🙂 Tebakan belum tepat. Coba lagi gratis!"
     stats_line = f"\nTotal lemparan: {total_plays}" if total_plays is not None else ""
     await q.message.reply_text(
-        f"🎲 HASIL LEMPAR DADU\n\nAngka animasi Telegram: {die1} + {die2}\nHasil: {result_label}\n"
+        f"🎲 HASIL LEMPAR DADU\n\nAngka animasi Telegram: {' + '.join(map(str, dice_values))}\nHasil: {result_label}\n"
         f"Tebakan: {choice_label}\n\n{outcome}\n"
         f"💰 Saldo sekarang: {rupiah(saldo)}{stats_line}\n"
-        f"🔄 Lempar ulang campuran: {rerolls} kali",
+        f"🎲 Jumlah dadu: {len(dice_values)} (maksimal 3)",
         reply_markup=InlineKeyboardMarkup([
             [InlineKeyboardButton("🔴 BESAR", callback_data="dice:big"),
              InlineKeyboardButton("🔵 KECIL", callback_data="dice:small")],
