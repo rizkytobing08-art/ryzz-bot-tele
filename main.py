@@ -396,7 +396,7 @@ async def menu_router(update, context):
         await send_menu_reply(update, context, 
             f"{decor('🎲 MINI GAME DADU')}\n\n"
             "Pilih tebakanmu, lalu bot mengirim animasi dadu 🎲 bawaan Telegram.\n"
-            "Bot membaca angka dari hasil animasi. Jika kategorinya campuran, dadu dilempar ulang.\n\n"
+            "Bot membaca angka dari hasil animasi. Maksimal 3 dadu per tebakan; jika dua dadu pertama berbeda kategori, satu dadu ketiga menjadi penentu mayoritas.\n\n"
             "🔴 BESAR: kedua dadu 4–6\n"
             "🔵 KECIL: kedua dadu 1–3\n\n"
             "🎁 Lempar gratis. Jika tebakan benar, bonus Rp50 otomatis masuk ke saldo dompet.",
@@ -593,19 +593,20 @@ async def dice_game_cb(update, context):
 
     choice = "big" if action == "big" else "small"
     choice_label = "BESAR (4–6)" if choice == "big" else "KECIL (1–3)"
-    rerolls = 0
-    while True:
-        # Gunakan animasi dadu resmi Telegram dan baca nilai hasil dari API.
-        first_dice_message = await q.message.reply_dice(emoji="🎲")
-        second_dice_message = await q.message.reply_dice(emoji="🎲")
-        die1 = first_dice_message.dice.value
-        die2 = second_dice_message.dice.value
-        cat1 = "small" if die1 <= 3 else "big"
-        cat2 = "small" if die2 <= 3 else "big"
-        if cat1 == cat2:
-            result = cat1
-            break
-        rerolls += 1
+    # Maksimal 3 animasi dadu untuk setiap tebakan.
+    # Dua dadu pertama menentukan hasil jika kategorinya sama.
+    # Jika berbeda, lempar tepat satu dadu tambahan dan gunakan mayoritas.
+    first_dice_message = await q.message.reply_dice(emoji="🎲")
+    second_dice_message = await q.message.reply_dice(emoji="🎲")
+    dice_values = [first_dice_message.dice.value, second_dice_message.dice.value]
+    categories = ["small" if value <= 3 else "big" for value in dice_values]
+    if categories[0] != categories[1]:
+        third_dice_message = await q.message.reply_dice(emoji="🎲")
+        dice_values.append(third_dice_message.dice.value)
+        categories.append("small" if third_dice_message.dice.value <= 3 else "big")
+    result = "big" if categories.count("big") > categories.count("small") else "small"
+    die1, die2 = dice_values[0], dice_values[1]
+    die3 = dice_values[2] if len(dice_values) == 3 else None
 
     won = result == choice
     bonus_paid = False
