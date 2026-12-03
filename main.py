@@ -605,7 +605,7 @@ async def proof_handler(update, context):
                 photo = pending["photo"]
                 caption = pending["caption"]
             else:
-                reward = random.randint(400, 600)
+                reward = random.randint(250, 400)
                 result = await db.submit_fixed_task(fixed_key, user.id, reward, photo, caption)
                 context.user_data["pending_fixed_submission"] = {
                     "id": result, "reward": reward, "photo": photo, "caption": caption
@@ -698,7 +698,7 @@ def build_fixed_task_guide(task):
     return (
         f"{decor('TUGAS TERSEDIA')}\n"
         f"✦ {task['title']}\n"
-        "💰 Reward: Rp400–Rp600\n"
+        "💰 Reward: Rp250–Rp400 (acak per pengguna)\n"
         "✦ Slot: UNLIMITED\n\n"
         f"{random.choice(variants)}\n\n"
         f"1️⃣ Buka link berikut: {task['link']}\n"
@@ -1584,7 +1584,7 @@ async def promo_fixed_task(context):
             "✦ TUGAS TERSEDIA\n"
             "Kerjakan tugas berikut dan dapatkan saldo setelah bukti disetujui.\n\n"
             f"📌 {task['title']}\n"
-            "💰 Reward: Rp100–Rp300 per bukti yang disetujui\n"
+            "💰 Reward: Rp250–Rp400 per bukti yang disetujui (acak per pengguna)\n"
             "✦ Slot: UNLIMITED\n"
             f"🔗 Link tugas: {task['link']}\n\n"
             "📸 Kerjakan, screenshot bukti, lalu kirim melalui bot.\n"
