@@ -448,37 +448,3 @@ async def get_user_activity_stats(user_id):
                  .execute().data or [])
         return {"referrals": len(refs), "completed_tasks": len(regular) + len(fixed)}
     return await _run(call)
-
-# Mini game dadu gratis: poin hiburan terpisah dari saldo dompet.
-async def record_dice_game(user_id, won):
-    return await _run(lambda: _db.rpc("record_dice_game", {
-        "p_user_id": int(user_id), "p_won": bool(won)
-    }).execute().data)
-
-async def get_dice_game_stats(user_id):
-    def call():
-        data = (_db.table("dice_game_stats").select("points,wins,losses,plays")
-                .eq("user_id", int(user_id)).limit(1).execute().data or [])
-        return data[0] if data else {"points": 0, "wins": 0, "losses": 0, "plays": 0}
-    return await _run(call)
-
-async def get_dice_game_leaderboard(limit=10):
-    def call():
-        return (_db.table("dice_game_stats").select("user_id,points,wins,plays")
-                .order("points", desc=True).order("wins", desc=True)
-                .limit(int(limit)).execute().data or [])
-    return await _run(call)
-
-
-# Saldo kredit virtual mini game; terpisah dari saldo dompet.
-async def get_dice_credit(user_id):
-    def call():
-        return _db.rpc("dice_credit_get", {"p_user_id": int(user_id)}).execute().data
-    return await _run(call)
-
-async def play_dice_credit(user_id, stake, won):
-    def call():
-        return _db.rpc("dice_credit_play", {
-            "p_user_id": int(user_id), "p_stake": int(stake), "p_won": bool(won)
-        }).execute().data
-    return await _run(call)
