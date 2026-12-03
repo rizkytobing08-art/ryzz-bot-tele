@@ -395,10 +395,10 @@ async def menu_router(update, context):
     elif text == "🎲 MINI GAME":
         credit = await db.get_dice_credit(uid)
         await send_menu_reply(update, context,
-            f"{decor('🎲 MINI GAME DADU')}\\n\\n"
-            f"🎟️ Kredit permainan: Rp{int(credit):,}\\n\\n"
+            f"{decor('🎲 MINI GAME DADU')}\n\n"
+            f"🎟️ Kredit permainan: Rp{int(credit):,}\n\n"
             "Pilih BESAR atau KECIL, lalu pilih nominal kredit virtual. "
-            "Menang mendapat total pengembalian 2x taruhan; kalah mengurangi kredit permainan.\\n"
+            "Menang mendapat total pengembalian 2x taruhan; kalah mengurangi kredit permainan.\n"
             "Kredit ini hanya untuk hiburan, tidak dapat ditarik atau dipindahkan ke Dompet. Maksimal 3 dadu per ronde.",
             reply_markup=InlineKeyboardMarkup([
                 [InlineKeyboardButton("🔴 BESAR", callback_data="dice:big"),
@@ -562,7 +562,7 @@ async def dice_game_cb(update, context):
             [InlineKeyboardButton("Rp100.000", callback_data="dice:stake:100000")],
             [InlineKeyboardButton("⬅️ Batal", callback_data="dice:cancel")]
         ]))
-        await q.message.reply_text(f"Pilihan: {'BESAR' if action == 'big' else 'KECIL'}\\nPilih jumlah kredit virtual yang ingin dipakai.")
+        await q.message.reply_text(f"Pilihan: {'BESAR' if action == 'big' else 'KECIL'}\nPilih jumlah kredit virtual yang ingin dipakai.")
         return
     if action == "cancel":
         await q.answer("Pilihan dibatalkan.")
@@ -572,14 +572,14 @@ async def dice_game_cb(update, context):
     if action == "balance":
         await q.answer()
         credit = await db.get_dice_credit(q.from_user.id)
-        await q.message.reply_text(f"🎟️ Saldo kredit Mini Game: Rp{int(credit):,}\\nKredit virtual, terpisah dari Dompet dan tidak dapat dicairkan.")
+        await q.message.reply_text(f"🎟️ Saldo kredit Mini Game: Rp{int(credit):,}\nKredit virtual, terpisah dari Dompet dan tidak dapat dicairkan.")
         return
     if action == "stats":
         await q.answer()
         try:
             stats = await db.get_dice_game_stats(q.from_user.id)
             credit = await db.get_dice_credit(q.from_user.id)
-            await q.message.reply_text(f"⭐ STATISTIK MINI GAME\\nKredit: Rp{int(credit):,}\\nTotal lemparan: {stats['plays']}\\nMenang: {stats['wins']} | Kalah: {stats['losses']}")
+            await q.message.reply_text(f"⭐ STATISTIK MINI GAME\nKredit: Rp{int(credit):,}\nTotal lemparan: {stats['plays']}\nMenang: {stats['wins']} | Kalah: {stats['losses']}")
         except Exception:
             log.exception("Gagal memuat statistik mini game")
             await q.message.reply_text("Statistik mini game sedang belum tersedia.")
@@ -596,7 +596,7 @@ async def dice_game_cb(update, context):
                 user = await db.get_user(item["user_id"])
                 label = ("@" + user["username"]) if user and user.get("username") else ((user or {}).get("first_name") or str(item["user_id"]))
                 lines.append(f"{i}. {html.escape(str(label))} — {item['wins']} menang")
-            await q.message.reply_text("🏆 TOP PEMAIN MINI GAME\\n\\n" + "\\n".join(lines), parse_mode="HTML")
+            await q.message.reply_text("🏆 TOP PEMAIN MINI GAME\n\n" + "\n".join(lines), parse_mode="HTML")
         except Exception:
             log.exception("Gagal memuat leaderboard mini game")
             await q.message.reply_text("Leaderboard mini game sedang belum tersedia.")
@@ -649,13 +649,13 @@ async def dice_game_cb(update, context):
         except Exception:
             log.exception("Gagal menyimpan statistik mini game")
         result_label = "BESAR" if result == "big" else "KECIL"
-        details = "\\n".join(f"Dadu {i}: {v} — {'BESAR' if v >= 4 else 'KECIL'}" for i, v in enumerate(dice_values, 1))
+        details = "\n".join(f"Dadu {i}: {v} — {'BESAR' if v >= 4 else 'KECIL'}" for i, v in enumerate(dice_values, 1))
         outcome = (f"🎉 BENAR! Kredit bertambah Rp{stake:,} (total pengembalian 2x taruhan)." if won
                    else f"🙂 Belum tepat. Kredit berkurang Rp{stake:,}.")
         await q.message.reply_text(
-            f"🎲 HASIL MINI GAME\\n\\n{details}\\n\\nHasil akhir: {result_label}\\n"
-            f"Tebakan: {'BESAR' if choice == 'big' else 'KECIL'}\\nTaruhan virtual: Rp{stake:,}\\n\\n"
-            f"{outcome}\\n🎟️ Saldo kredit Mini Game: Rp{credit:,}\\n"
+            f"🎲 HASIL MINI GAME\n\n{details}\n\nHasil akhir: {result_label}\n"
+            f"Tebakan: {'BESAR' if choice == 'big' else 'KECIL'}\nTaruhan virtual: Rp{stake:,}\n\n"
+            f"{outcome}\n🎟️ Saldo kredit Mini Game: Rp{credit:,}\n"
             "Kredit ini tidak dapat ditarik dan tidak masuk ke Dompet.",
             reply_markup=InlineKeyboardMarkup([
                 [InlineKeyboardButton("🔴 BESAR", callback_data="dice:big"),
