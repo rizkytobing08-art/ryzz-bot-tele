@@ -543,10 +543,18 @@ async def callback_access(q, context):
 
 async def dice_game_cb(update, context):
     q = update.callback_query
+    action = q.data.split(":", 1)[1]
+    # Satu tebakan hanya boleh diproses sekali dari setiap halaman tombol.
+    # Kunci diset sebelum await agar klik bersamaan tidak memicu lemparan ganda.
+    round_key = f"dice_round_used:{q.message.chat_id}:{q.message.message_id}"
+    if action in ("big", "small"):
+        if context.user_data.get(round_key):
+            await q.answer("Tebakan ini sudah diproses. Gunakan tombol pada hasil terbaru.", show_alert=True)
+            return
+        context.user_data[round_key] = True
     await q.answer()
     if not await callback_access(q, context):
         return
-    action = q.data.split(":", 1)[1]
     if action == "stats":
         try:
             stats = await db.get_dice_game_stats(q.from_user.id)
@@ -602,7 +610,7 @@ async def dice_game_cb(update, context):
     saldo = await db.get_saldo(q.from_user.id)
     if won:
         try:
-            await db.add_saldo(q.from_user.id, 50, earning=False)
+            await db.add_saldo(q.from_user.id, 1200, earning=False)
             bonus_paid = True
             saldo = await db.get_saldo(q.from_user.id)
         except Exception:
@@ -618,7 +626,7 @@ async def dice_game_cb(update, context):
     dice_faces = {1: "⚀", 2: "⚁", 3: "⚂", 4: "⚃", 5: "⚄", 6: "⚅"}
     result_label = "BESAR" if result == "big" else "KECIL"
     if won and bonus_paid:
-        outcome = "🎉 Tebakan BENAR! Bonus +Rp50 sudah masuk ke saldo."
+        outcome = "🎉 Tebakan BENAR! Bonus +Rp1.200 sudah masuk ke saldo."
     elif won:
         outcome = "🎉 Tebakan benar, tetapi bonus belum berhasil diproses. Silakan hubungi admin."
     else:
