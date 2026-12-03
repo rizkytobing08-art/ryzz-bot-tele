@@ -1601,6 +1601,52 @@ async def transaction_cb(update,context):
         log.exception("transaction review")
         await q.message.reply_text(f"Gagal memproses: {str(e)[:160]}")
 
+async def cabut_cmd(update, context):
+    if not is_admin(update.effective_user.id):
+        return
+    if len(context.args) != 2:
+        await update.message.reply_text(
+            "Format: /cabut ID_WORKER NOMINAL\nContoh: /cabut 123456789 5000"
+        )
+        return
+    try:
+        worker_id = int(context.args[0])
+        amount = int(context.args[1])
+        if worker_id <= 0 or amount <= 0:
+            raise ValueError
+    except ValueError:
+        await update.message.reply_text("ID worker dan nominal harus berupa angka positif.")
+        return
+    try:
+        result = await db.admin_cabut_saldo(worker_id, amount, update.effective_user.id)
+        remaining = int(result)
+        await update.message.reply_text(
+            "✅ Pencabutan saldo berhasil.\n"
+            f"✦ Worker ID: {worker_id}\n"
+            f"✦ Saldo dipotong: {rupiah(amount)}\n"
+            f"✦ Sisa saldo: {rupiah(remaining)}"
+        )
+        try:
+            await context.bot.send_message(
+                worker_id,
+                "⚠️ <b>Penyesuaian saldo oleh admin</b>\n"
+                f"Saldo kamu dikurangi sebesar <b>{rupiah(amount)}</b>.\n"
+                f"Sisa saldo: <b>{rupiah(remaining)}</b>.\n"
+                "Hubungi admin jika kamu membutuhkan penjelasan.",
+                parse_mode="HTML"
+            )
+        except TelegramError:
+            log.warning("Tidak dapat mengirim notifikasi pencabutan saldo ke worker %s", worker_id)
+    except Exception as e:
+        err = str(e).lower()
+        if "saldo tidak cukup" in err or "insufficient" in err:
+            await update.message.reply_text("❌ Saldo worker tidak mencukupi. Saldo tidak diubah.")
+        elif "user not found" in err or "worker tidak ditemukan" in err:
+            await update.message.reply_text("❌ Worker tidak ditemukan.")
+        else:
+            log.exception("Gagal mencabut saldo worker %s", worker_id)
+            await update.message.reply_text("❌ Pencabutan gagal. Saldo tidak boleh diubah sebagian; periksa database dan coba lagi.")
+
 async def admin_cmd(update,context):
     if not is_admin(update.effective_user.id): return
     s=await db.admin_stats()
@@ -1742,6 +1788,7 @@ def main():
     app.add_handler(CommandHandler("testadmin", test_admin_cmd, filters=filters.ChatType.PRIVATE))
     app.add_handler(CommandHandler("kirimulang", retry_admin_cmd, filters=filters.ChatType.PRIVATE))
     app.add_handler(CommandHandler("admin",admin_cmd, filters=filters.ChatType.PRIVATE))
+    app.add_handler(CommandHandler("cabut", cabut_cmd, filters=filters.ChatType.PRIVATE))
     app.add_handler(CommandHandler("buatkode",buatkode_cmd, filters=filters.ChatType.PRIVATE))
     app.add_handler(CommandHandler("tugastetap",tugastetap_cmd, filters=filters.ChatType.PRIVATE))
     app.add_handler(CallbackQueryHandler(private_callback_guard), group=-1)
