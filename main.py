@@ -1392,6 +1392,9 @@ async def wd_cb(update, context):
         return
     value = q.data.split(":", 1)[1]
     if value == "start":
+        # Bersihkan halaman dompet; pesan-pesan proses penarikan berikutnya
+        # sengaja tidak dimasukkan ke daftar pesan menu yang akan dihapus.
+        await clear_menu_messages(context, q.message.chat_id)
         await withdraw_start(update, context)
         return
     if not penarikan_dibuka():
