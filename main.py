@@ -1,4 +1,4 @@
-import logging, re, os, random, html
+import logging, re, os, random, html, asyncio
 from datetime import datetime, timedelta, timezone, time as dt_time
 from zoneinfo import ZoneInfo
 from decimal import Decimal
@@ -321,8 +321,9 @@ async def menu_router(update, context):
     text = update.message.text
     uid = update.effective_user.id
     if text == "⚡ AMBIL TUGAS":
-        fixed_enabled = await db.get_fixed_tasks_enabled()
-        history = await db.get_fixed_task_history(uid) if fixed_enabled else []
+        fixed_enabled, history = await asyncio.gather(
+            db.get_fixed_tasks_enabled(), db.get_fixed_task_history(uid)
+        )
         blocked = {x["task_key"] for x in history if x["status"] in ("pending", "approved")}
         available_fixed = [x for x in FIXED_TASKS if x["key"] not in blocked] if fixed_enabled else []
         if available_fixed:
@@ -336,24 +337,33 @@ async def menu_router(update, context):
                 ])
             )
             return
-        tasks = await db.get_active_tasks()
-        submitted_task_ids = await db.get_user_submission_task_ids(uid)
+        tasks, submitted_task_ids = await asyncio.gather(
+            db.get_active_tasks(), db.get_user_submission_task_ids(uid)
+        )
         available_tasks = [
             t for t in tasks
             if int(t["owner_id"]) != uid and str(t["id"]) not in submitted_task_ids
-        ]
-        shown = 0
-        for t in available_tasks[:15]:
-            msg = (decor("📌 TUGAS TERSEDIA") + f"\n✦ {t['title']}\nPlatform: {t['platform']}\n"
-                   f"Harga: {rupiah(t['harga'])}\n✦ Slot tersedia: {t['sisa_kuota']}\nCara: {t['cara']}\n"
-                   f"Bukti: {t['bukti_perlu']}\nLink: {t['link']}")
-            await send_menu_reply(update, context, msg, parse_mode="Markdown",
-                reply_markup=InlineKeyboardMarkup([
-                    [InlineKeyboardButton("⚡ AMBIL", callback_data=f"take:{t['id']}")],
-                    [InlineKeyboardButton("🗂️ TUGAS SAYA", callback_data="my_tasks")]
-                ]))
-            shown += 1
-        if not available_fixed and shown == 0:
+        ][:15]
+        if available_tasks:
+            # Satu pesan berisi beberapa pilihan agar menu tidak mengirim 15 pesan berurutan.
+            chunks = [available_tasks[i:i + 5] for i in range(0, len(available_tasks), 5)]
+            for chunk in chunks:
+                lines = [decor("📌 TUGAS TERSEDIA")]
+                buttons = []
+                for t in chunk:
+                    lines.append(
+                        f"\n✦ {t['title']}\nPlatform: {t['platform']} | Harga: {rupiah(t['harga'])}"
+                        f"\nSlot: {t['sisa_kuota']} | Bukti: {t['bukti_perlu']}\nLink: {t['link']}"
+                    )
+                    buttons.append([InlineKeyboardButton(
+                        f"⚡ AMBIL · {str(t['title'])[:35]}", callback_data=f"take:{t['id']}"
+                    )])
+                buttons.append([InlineKeyboardButton("🗂️ TUGAS SAYA", callback_data="my_tasks")])
+                await send_menu_reply(
+                    update, context, "\n".join(lines),
+                    reply_markup=InlineKeyboardMarkup(buttons)
+                )
+        if not available_fixed and not available_tasks:
             empty_text = (
                 "Tidak ada tugas yang tersedia. Silakan membuat tugas, "
                 "atau tunggu admin menambah tugas."
@@ -559,17 +569,65 @@ async def worktask_cb(update, context):
     )
 
 
+def admin_chat_ids():
+    """Daftar tujuan admin berurutan, tanpa ID kosong/duplikat."""
+    ids = []
+    for value in (config.FIXED_TASK_ADMIN_ID, config.OWNER_ID, config.ADMIN_ID):
+        try:
+            uid = int(value or 0)
+        except (TypeError, ValueError):
+            continue
+        if uid > 0 and uid not in ids:
+            ids.append(uid)
+    return ids
+
+
+async def send_admin_message(context, text, **kwargs):
+    errors = []
+    for admin_id in admin_chat_ids():
+        try:
+            return await context.bot.send_message(chat_id=admin_id, text=text, **kwargs)
+        except TelegramError as exc:
+            errors.append(f"{admin_id}: {exc}")
+            log.warning("Gagal mengirim pesan admin ke %s: %s", admin_id, exc)
+    raise RuntimeError("Pesan admin gagal dikirim ke semua tujuan. " + " | ".join(errors))
+
+
 async def send_proof_to_admin(context, photo, caption, reply_markup=None):
-    """Kirim semua bukti ke satu ID admin yang dikonfigurasi."""
-    admin_id = int(config.FIXED_TASK_ADMIN_ID)
-    if not admin_id:
-        raise RuntimeError("FIXED_TASK_ADMIN_ID belum diatur.")
-    return await context.bot.send_photo(
-        chat_id=admin_id,
-        photo=photo,
-        caption=caption,
-        reply_markup=reply_markup
-    )
+    """Teruskan bukti ke tujuan admin utama, lalu coba tujuan cadangan."""
+    errors = []
+    for admin_id in admin_chat_ids():
+        try:
+            return await context.bot.send_photo(
+                chat_id=admin_id, photo=photo, caption=caption,
+                reply_markup=reply_markup
+            )
+        except TelegramError as exc:
+            errors.append(f"{admin_id}: {exc}")
+            log.warning("Gagal meneruskan bukti ke admin %s: %s", admin_id, exc)
+    raise RuntimeError("Bukti gagal dikirim ke semua tujuan admin. " + " | ".join(errors))
+
+
+async def test_admin_cmd(update, context):
+    uid = update.effective_user.id
+    if not is_admin(uid):
+        await update.message.reply_text("Perintah ini khusus admin.")
+        return
+    targets = admin_chat_ids()
+    if not targets:
+        await update.message.reply_text("Belum ada ID admin yang valid di konfigurasi Railway.")
+        return
+    results = []
+    for target in targets:
+        try:
+            await context.bot.send_message(
+                chat_id=target,
+                text=f"✦ Tes koneksi RyzzCuan Bot berhasil. Tujuan admin: {target}"
+            )
+            results.append(f"✅ {target}: berhasil")
+        except TelegramError as exc:
+            results.append(f"❌ {target}: {str(exc)[:180]}")
+    await update.message.reply_text("Hasil tes pengiriman admin:\n" + "\n".join(results))
 
 
 async def proof_handler(update, context):
@@ -1397,15 +1455,16 @@ async def wd_confirm_cb(update, context):
         tx = await db.create_withdraw(q.from_user.id, amount, number, method)
         saldo = await db.get_saldo(q.from_user.id)
         await q.message.reply_text(f"Pengajuan penarikan {rupiah(amount)} ke {method} {number} berhasil dikirim. Saldo sekarang {rupiah(saldo)}.")
-        await context.bot.send_message(
-            config.FIXED_TASK_ADMIN_ID,
+        await send_admin_message(
+            context,
             f"PENARIKAN BARU\nUser: @{q.from_user.username or '-'} (ID: {q.from_user.id})\nNominal: {rupiah(amount)}\nMetode: {method}\nTujuan: {number}\nID: {tx}",
             reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ SETUJUI / SUDAH TF", callback_data=f"withdraw:ok:{tx}"), InlineKeyboardButton("TOLAK", callback_data=f"withdraw:no:{tx}")]])
         )
     except Exception as e:
         await q.message.reply_text(f"Pengajuan gagal: {str(e)[:160]}")
-    for key in ("wd_state", "wd_amount", "wd_number", "wd_method"):
-        context.user_data.pop(key, None)
+    else:
+        for key in ("wd_state", "wd_amount", "wd_number", "wd_method"):
+            context.user_data.pop(key, None)
 
 
 async def review_cb(update,context):
@@ -1634,6 +1693,7 @@ async def error_handler(update,context):
 def main():
     app=Application.builder().token(config.BOT_TOKEN).build()
     app.add_handler(CommandHandler("start",start, filters=filters.ChatType.PRIVATE))
+    app.add_handler(CommandHandler("testadmin", test_admin_cmd, filters=filters.ChatType.PRIVATE))
     app.add_handler(CommandHandler("admin",admin_cmd, filters=filters.ChatType.PRIVATE))
     app.add_handler(CommandHandler("buatkode",buatkode_cmd, filters=filters.ChatType.PRIVATE))
     app.add_handler(CommandHandler("tugastetap",tugastetap_cmd, filters=filters.ChatType.PRIVATE))
