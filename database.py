@@ -89,7 +89,8 @@ async def get_task(task_id):
 async def get_user_submission_task_ids(user_id):
     def call():
         records = (_db.table("submissions").select("task_id")
-                   .eq("user_id", int(user_id)).execute().data or [])
+                   .eq("user_id", int(user_id))
+                   .in_("status", ["pending", "approved"]).execute().data or [])
         return {str(row["task_id"]) for row in records}
     return await _run(call)
 
@@ -98,6 +99,7 @@ async def has_user_submitted_task(user_id, task_id):
     def call():
         records = (_db.table("submissions").select("id")
                    .eq("user_id", int(user_id)).eq("task_id", str(task_id))
+                   .in_("status", ["pending", "approved"])
                    .limit(1).execute().data or [])
         return bool(records)
     return await _run(call)
