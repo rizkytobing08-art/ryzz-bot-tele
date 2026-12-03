@@ -18,6 +18,7 @@ MENU = [
     ["💎 BUAT TUGAS", "💰 DOMPET"],
     ["💳 DEPOSIT", "🌟 REFERRAL"],
     ["🎟️ KODE PENUKARAN", "🏆 LEADERBOARD"],
+    ["🎲 MINI GAME"],
     ["📥 RIWAYAT DEPOSIT", "📤 RIWAYAT PENARIKAN"],
     ["ℹ️ TENTANG"],
 ]
@@ -368,6 +369,21 @@ async def menu_router(update, context):
             parse_mode="HTML",
             reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("💸 TARIK SALDO", callback_data="wd:start")]])
         )
+    elif text == "🎲 MINI GAME":
+        await update.message.reply_text(
+            f"{decor('🎲 MINI GAME DADU')}\n\n"
+            "Pilih tebakanmu, lalu bot melempar dua dadu otomatis.\n"
+            "Jika satu dadu kecil dan satu besar, lemparan diulang.\n\n"
+            "🔴 BESAR: kedua dadu 4–6\n"
+            "🔵 KECIL: kedua dadu 1–3\n\n"
+            "⭐ Menang = +1 poin hiburan. Poin tidak bisa ditukar menjadi saldo.",
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton("🔴 BESAR", callback_data="dice:big"),
+                 InlineKeyboardButton("🔵 KECIL", callback_data="dice:small")],
+                [InlineKeyboardButton("⭐ POIN SAYA", callback_data="dice:stats"),
+                 InlineKeyboardButton("🏆 TOP PEMAIN", callback_data="dice:top")]
+            ])
+        )
     elif text == "💳 DEPOSIT":
         await deposit_menu(update, context)
     elif text == "🎟️ KODE PENUKARAN":
@@ -501,6 +517,63 @@ async def callback_access(q, context):
         await q.message.reply_text(locked(), reply_markup=join_markup()); return False
     await db.update_join_status(q.from_user.id, True)
     return True
+
+async def dice_game_cb(update, context):
+    q = update.callback_query
+    await q.answer()
+    if not await callback_access(q, context):
+        return
+    action = q.data.split(":", 1)[1]
+    if action == "stats":
+        stats = await db.get_dice_game_stats(q.from_user.id)
+        await q.message.reply_text(
+            f"⭐ POIN MINI GAME\\nTotal poin: {stats['points']}\\n"
+            f"Menang: {stats['wins']} | Kalah: {stats['losses']}\\n"
+            f"Total bermain: {stats['plays']}"
+        )
+        return
+    if action == "top":
+        ranking = await db.get_dice_game_leaderboard(10)
+        if not ranking:
+            await q.message.reply_text("Belum ada pemain di leaderboard mini game.")
+            return
+        lines = []
+        for i, item in enumerate(ranking, 1):
+            user = await db.get_user(item["user_id"])
+            label = ("@" + user["username"]) if user and user.get("username") else ((user or {}).get("first_name") or str(item["user_id"]))
+            lines.append(f"{i}. {html.escape(str(label))} — ⭐ {item['points']} poin")
+        await q.message.reply_text("🏆 TOP PEMAIN MINI GAME\\n\\n" + "\\n".join(lines), parse_mode="HTML")
+        return
+
+    choice = "big" if action == "big" else "small"
+    choice_label = "BESAR (4–6)" if choice == "big" else "KECIL (1–3)"
+    rerolls = 0
+    while True:
+        die1, die2 = random.randint(1, 6), random.randint(1, 6)
+        cat1 = "small" if die1 <= 3 else "big"
+        cat2 = "small" if die2 <= 3 else "big"
+        if cat1 == cat2:
+            result = cat1
+            break
+        rerolls += 1
+    won = result == choice
+    stats = await db.record_dice_game(q.from_user.id, won)
+    dice_faces = {1: "⚀", 2: "⚁", 3: "⚂", 4: "⚃", 5: "⚄", 6: "⚅"}
+    result_label = "BESAR" if result == "big" else "KECIL"
+    outcome = "🎉 Tebakan BENAR! +1 poin hiburan." if won else "🙂 Belum tepat. Coba lagi kapan-kapan!"
+    await q.message.reply_text(
+        f"🎲 HASIL LEMPAR DADU\\n\\n{dice_faces[die1]} + {dice_faces[die2]}\\n"
+        f"Angka: {die1} dan {die2}\\nHasil: {result_label}\\n"
+        f"Tebakan: {choice_label}\\n\\n{outcome}\\n"
+        f"⭐ Total poin: {stats['points']}\\n🔄 Lempar ulang campuran: {rerolls} kali",
+        reply_markup=InlineKeyboardMarkup([
+            [InlineKeyboardButton("🔴 BESAR", callback_data="dice:big"),
+             InlineKeyboardButton("🔵 KECIL", callback_data="dice:small")],
+            [InlineKeyboardButton("⭐ POIN SAYA", callback_data="dice:stats"),
+             InlineKeyboardButton("🏆 TOP PEMAIN", callback_data="dice:top")]
+        ])
+    )
+
 
 async def worktask_cb(update, context):
     q = update.callback_query
@@ -1607,6 +1680,7 @@ def main():
     app.add_handler(CommandHandler("tugastetap",tugastetap_cmd, filters=filters.ChatType.PRIVATE))
     app.add_handler(CallbackQueryHandler(private_callback_guard), group=-1)
     app.add_handler(CallbackQueryHandler(check_join_cb,pattern="^check_join$"))
+    app.add_handler(CallbackQueryHandler(dice_game_cb,pattern="^dice:(big|small|stats|top)$"))
     app.add_handler(CallbackQueryHandler(take_task,pattern="^take:"))
     app.add_handler(CallbackQueryHandler(my_tasks_cb,pattern="^my_tasks$"))
     app.add_handler(CallbackQueryHandler(fixed_task_take_cb,pattern="^fixedtake:"))
@@ -1627,13 +1701,13 @@ def main():
     # preventing the next workflow/menu handler from seeing the same update.
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.PHOTO & ~filters.COMMAND,deposit_photo_handler), group=1)
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.PHOTO & ~filters.COMMAND,proof_handler), group=2)
-    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND & ~filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|📥 RIWAYAT DEPOSIT|📤 RIWAYAT PENARIKAN|ℹ️ TENTANG|🏆 LEADERBOARD)$"),deposit_text_handler), group=1)
-    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND & ~filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|📥 RIWAYAT DEPOSIT|📤 RIWAYAT PENARIKAN|ℹ️ TENTANG|🏆 LEADERBOARD)$"),wd_text_handler), group=2)
-    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND & ~filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|📥 RIWAYAT DEPOSIT|📤 RIWAYAT PENARIKAN|ℹ️ TENTANG|🏆 LEADERBOARD)$"),task_text_handler), group=3)
-    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND & ~filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|📥 RIWAYAT DEPOSIT|📤 RIWAYAT PENARIKAN|ℹ️ TENTANG|🏆 LEADERBOARD)$"),voucher_handler), group=4)
-    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND & ~filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|📥 RIWAYAT DEPOSIT|📤 RIWAYAT PENARIKAN|ℹ️ TENTANG|🏆 LEADERBOARD)$"),reject_reason_handler), group=5)
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND & ~filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|📥 RIWAYAT DEPOSIT|📤 RIWAYAT PENARIKAN|ℹ️ TENTANG|🏆 LEADERBOARD|🎲 MINI GAME)$"),deposit_text_handler), group=1)
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND & ~filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|📥 RIWAYAT DEPOSIT|📤 RIWAYAT PENARIKAN|ℹ️ TENTANG|🏆 LEADERBOARD|🎲 MINI GAME)$"),wd_text_handler), group=2)
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND & ~filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|📥 RIWAYAT DEPOSIT|📤 RIWAYAT PENARIKAN|ℹ️ TENTANG|🏆 LEADERBOARD|🎲 MINI GAME)$"),task_text_handler), group=3)
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND & ~filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|📥 RIWAYAT DEPOSIT|📤 RIWAYAT PENARIKAN|ℹ️ TENTANG|🏆 LEADERBOARD|🎲 MINI GAME)$"),voucher_handler), group=4)
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND & ~filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|🎟️ KODE PENUKARAN|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|📥 RIWAYAT DEPOSIT|📤 RIWAYAT PENARIKAN|ℹ️ TENTANG|🏆 LEADERBOARD|🎲 MINI GAME)$"),reject_reason_handler), group=5)
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.Regex(r"^(🎟️ KODE PENUKARAN|📥 RIWAYAT DEPOSIT|📤 RIWAYAT PENARIKAN)$"), history_redeem_router), group=0)
-    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|ℹ️ TENTANG|🏆 LEADERBOARD)$"), menu_router), group=6)
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.Regex(r"^(⚡ AMBIL TUGAS|💎 BUAT TUGAS|💰 DOMPET|💳 DEPOSIT|🌟 REFERRAL|ℹ️ TENTANG|🏆 LEADERBOARD|🎲 MINI GAME)$"), menu_router), group=6)
     app.job_queue.run_repeating(daily_join_check,interval=86400,first=60)
     app.job_queue.run_repeating(expired_deposit_cleanup,interval=60,first=60)
     app.job_queue.run_repeating(promo_fixed_task,interval=1800,first=20)
