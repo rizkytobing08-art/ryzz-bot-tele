@@ -527,8 +527,8 @@ async def dice_game_cb(update, context):
     if action == "stats":
         stats = await db.get_dice_game_stats(q.from_user.id)
         await q.message.reply_text(
-            f"⭐ POIN MINI GAME\\nTotal poin: {stats['points']}\\n"
-            f"Menang: {stats['wins']} | Kalah: {stats['losses']}\\n"
+            f"⭐ POIN MINI GAME\nTotal poin: {stats['points']}\n"
+            f"Menang: {stats['wins']} | Kalah: {stats['losses']}\n"
             f"Total bermain: {stats['plays']}"
         )
         return
@@ -542,7 +542,7 @@ async def dice_game_cb(update, context):
             user = await db.get_user(item["user_id"])
             label = ("@" + user["username"]) if user and user.get("username") else ((user or {}).get("first_name") or str(item["user_id"]))
             lines.append(f"{i}. {html.escape(str(label))} — ⭐ {item['points']} poin")
-        await q.message.reply_text("🏆 TOP PEMAIN MINI GAME\\n\\n" + "\\n".join(lines), parse_mode="HTML")
+        await q.message.reply_text("🏆 TOP PEMAIN MINI GAME\n\n" + "\n".join(lines), parse_mode="HTML")
         return
 
     choice = "big" if action == "big" else "small"
@@ -562,10 +562,10 @@ async def dice_game_cb(update, context):
     result_label = "BESAR" if result == "big" else "KECIL"
     outcome = "🎉 Tebakan BENAR! +1 poin hiburan." if won else "🙂 Belum tepat. Coba lagi kapan-kapan!"
     await q.message.reply_text(
-        f"🎲 HASIL LEMPAR DADU\\n\\n{dice_faces[die1]} + {dice_faces[die2]}\\n"
-        f"Angka: {die1} dan {die2}\\nHasil: {result_label}\\n"
-        f"Tebakan: {choice_label}\\n\\n{outcome}\\n"
-        f"⭐ Total poin: {stats['points']}\\n🔄 Lempar ulang campuran: {rerolls} kali",
+        f"🎲 HASIL LEMPAR DADU\n\n{dice_faces[die1]} + {dice_faces[die2]}\n"
+        f"Angka: {die1} dan {die2}\nHasil: {result_label}\n"
+        f"Tebakan: {choice_label}\n\n{outcome}\n"
+        f"⭐ Total poin: {stats['points']}\n🔄 Lempar ulang campuran: {rerolls} kali",
         reply_markup=InlineKeyboardMarkup([
             [InlineKeyboardButton("🔴 BESAR", callback_data="dice:big"),
              InlineKeyboardButton("🔵 KECIL", callback_data="dice:small")],
