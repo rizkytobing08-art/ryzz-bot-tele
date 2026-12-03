@@ -903,7 +903,7 @@ async def task_text_handler(update, context):
         await update.message.reply_text(
             f"Berapa slot yang kamu butuhkan?\n"
             f"Rekomendasi awal: {config.TASK_DEFAULT_QUOTA} slot.\n"
-            "Kirim jumlah slot berupa angka (1–10.000)."
+            "Kirim jumlah slot berupa angka (4–10.000)."
         )
         return
 
@@ -912,13 +912,13 @@ async def task_text_handler(update, context):
     except ValueError:
         await update.message.reply_text("Jumlah slot harus berupa angka. Contoh: 20")
         return
-    if quota < 1 or quota > 10000:
-        await update.message.reply_text("Jumlah slot minimal 1 dan maksimal 10.000.")
+    if quota < 4 or quota > 10000:
+        await update.message.reply_text("Jumlah slot minimal 4 dan maksimal 10.000.")
         return
 
     link = draft["link"]
-    reward = random.randint(100, 300)
-    if reward < 1 or quota < 1:
+    reward = random.randint(200, 300)
+    if reward < 200 or quota < 4:
         await update.message.reply_text("Pengaturan bayaran/kuota default belum valid. Hubungi admin.")
         return
     draft.update({
@@ -979,15 +979,22 @@ async def task_confirm_cb(update, context):
         if saldo < int(d["grand"]):
             await q.message.reply_text("Saldo tidak cukup silahkan deposit 💰")
             return
+    deducted = False
+    task_created = False
     try:
         if not free_task:
             await db.kurang_saldo(q.from_user.id, d["grand"])
+            deducted = True
         payload = {k: d[k] for k in ("owner_id", "platform", "jenis_tugas", "title", "link", "cara", "bukti_perlu", "harga", "kuota", "sisa_kuota")}
         payload["is_free"] = free_task
         task = await db.create_task(payload)
+        task_created = True
         if not free_task:
-            await db.create_transaction(q.from_user.id, "fee", d["pajak"], "approved", f"Pajak pembuatan tugas {task['id']}")
-            await db.create_transaction(q.from_user.id, "task_payment", d["total"], "approved", f"Pembayaran tugas {task['id']}")
+            try:
+                await db.create_transaction(q.from_user.id, "fee", d["pajak"], "approved", f"Pajak pembuatan tugas {task['id']}")
+                await db.create_transaction(q.from_user.id, "task_payment", d["total"], "approved", f"Pembayaran tugas {task['id']}")
+            except Exception:
+                log.exception("Tugas %s berhasil dibuat, tetapi pencatatan transaksi gagal", task["id"])
         context.user_data.pop("taskdraft", None)
         context.user_data.pop("task_state", None)
         await q.message.reply_text("Tugas admin berhasil dibuat tanpa tagihan advertiser." if free_task else "Tugas berhasil dibuat dan saldo dipotong.")
@@ -995,6 +1002,12 @@ async def task_confirm_cb(update, context):
             await context.bot.send_message(config.PROMO_CHANNEL_ID, f"📌 TUGAS BARU SIAP DIKERJAKAN\n{d['title']}\n💰 Reward: {rupiah(d['harga'])} per slot\n✦ Slot tersedia: {d['sisa_kuota']}\n🔗 Link: {d['link']}", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⚡ KERJAKAN TUGAS SEKARANG", url=f"https://t.me/{config.BOT_USERNAME}?start=promo")]]))
         except Exception: log.exception("channel task announcement")
     except Exception as e:
+        if deducted and not task_created:
+            try:
+                await db.add_saldo(q.from_user.id, d["grand"])
+                log.warning("Saldo %s dikembalikan karena pembuatan tugas gagal", q.from_user.id)
+            except Exception:
+                log.exception("GAGAL mengembalikan saldo user %s setelah pembuatan tugas gagal", q.from_user.id)
         log.exception("task payment")
         error_text = str(e).lower()
         if any(word in error_text for word in ("saldo tidak cukup", "insufficient balance", "insufficient funds", "saldo kurang")):
