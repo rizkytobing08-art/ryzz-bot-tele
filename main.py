@@ -554,6 +554,8 @@ async def dice_game_cb(update, context):
         context.user_data[round_key] = True
     await q.answer()
     if not await callback_access(q, context):
+        if action in ("big", "small"):
+            context.user_data.pop(round_key, None)
         return
     if action == "stats":
         try:
