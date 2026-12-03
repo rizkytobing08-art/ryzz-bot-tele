@@ -393,18 +393,19 @@ async def menu_router(update, context):
             reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("💸 TARIK SALDO", callback_data="wd:start")]])
         )
     elif text == "🎲 MINI GAME":
-        await send_menu_reply(update, context, 
-            f"{decor('🎲 MINI GAME DADU')}\n\n"
-            "Pilih tebakanmu, lalu bot mengirim animasi dadu 🎲 bawaan Telegram.\n"
-            "Bot membaca angka dari hasil animasi. Maksimal 3 dadu per tebakan; jika dua dadu pertama berbeda kategori, satu dadu ketiga menjadi penentu mayoritas.\n\n"
-            "🔴 BESAR: kedua dadu 4–6\n"
-            "🔵 KECIL: kedua dadu 1–3\n\n"
-            "🎁 Lempar gratis. Jika tebakan benar, bonus Rp50 otomatis masuk ke saldo dompet.",
+        credit = await db.get_dice_credit(uid)
+        await send_menu_reply(update, context,
+            f"{decor('🎲 MINI GAME DADU')}\\n\\n"
+            f"🎟️ Kredit permainan: Rp{int(credit):,}\\n\\n"
+            "Pilih BESAR atau KECIL, lalu pilih nominal kredit virtual. "
+            "Menang mendapat total pengembalian 2x taruhan; kalah mengurangi kredit permainan.\\n"
+            "Kredit ini hanya untuk hiburan, tidak dapat ditarik atau dipindahkan ke Dompet. Maksimal 3 dadu per ronde.",
             reply_markup=InlineKeyboardMarkup([
                 [InlineKeyboardButton("🔴 BESAR", callback_data="dice:big"),
                  InlineKeyboardButton("🔵 KECIL", callback_data="dice:small")],
-                [InlineKeyboardButton("⭐ POIN SAYA", callback_data="dice:stats"),
-                 InlineKeyboardButton("🏆 TOP PEMAIN", callback_data="dice:top")]
+                [InlineKeyboardButton("🎟️ SALDO POIN", callback_data="dice:balance"),
+                 InlineKeyboardButton("⭐ STATISTIK", callback_data="dice:stats")],
+                [InlineKeyboardButton("🏆 TOP PEMAIN", callback_data="dice:top")]
             ])
         )
     elif text == "💳 DEPOSIT":
@@ -543,32 +544,48 @@ async def callback_access(q, context):
 
 async def dice_game_cb(update, context):
     q = update.callback_query
-    action = q.data.split(":", 1)[1]
-    # Satu tebakan hanya boleh diproses sekali dari setiap halaman tombol.
-    # Kunci diset sebelum await agar klik bersamaan tidak memicu lemparan ganda.
+    parts = q.data.split(":")
+    action = parts[1]
     round_key = f"dice_round_used:{q.message.chat_id}:{q.message.message_id}"
     if action in ("big", "small"):
-        if context.user_data.get(round_key):
-            await q.answer("Tebakan ini sudah diproses. Gunakan tombol pada hasil terbaru.", show_alert=True)
+        await q.answer()
+        if not await callback_access(q, context):
             return
-        context.user_data[round_key] = True
-    await q.answer()
-    if not await callback_access(q, context):
-        if action in ("big", "small"):
-            context.user_data.pop(round_key, None)
+        context.user_data["dice_choice"] = action
+        await q.edit_message_reply_markup(reply_markup=InlineKeyboardMarkup([
+            [InlineKeyboardButton("Rp1.000", callback_data="dice:stake:1000"),
+             InlineKeyboardButton("Rp2.000", callback_data="dice:stake:2000")],
+            [InlineKeyboardButton("Rp5.000", callback_data="dice:stake:5000"),
+             InlineKeyboardButton("Rp10.000", callback_data="dice:stake:10000")],
+            [InlineKeyboardButton("Rp20.000", callback_data="dice:stake:20000"),
+             InlineKeyboardButton("Rp50.000", callback_data="dice:stake:50000")],
+            [InlineKeyboardButton("Rp100.000", callback_data="dice:stake:100000")],
+            [InlineKeyboardButton("⬅️ Batal", callback_data="dice:cancel")]
+        ]))
+        await q.message.reply_text(f"Pilihan: {'BESAR' if action == 'big' else 'KECIL'}\\nPilih jumlah kredit virtual yang ingin dipakai.")
+        return
+    if action == "cancel":
+        await q.answer("Pilihan dibatalkan.")
+        try: await q.edit_message_reply_markup(reply_markup=None)
+        except TelegramError: pass
+        return
+    if action == "balance":
+        await q.answer()
+        credit = await db.get_dice_credit(q.from_user.id)
+        await q.message.reply_text(f"🎟️ Saldo kredit Mini Game: Rp{int(credit):,}\\nKredit virtual, terpisah dari Dompet dan tidak dapat dicairkan.")
         return
     if action == "stats":
+        await q.answer()
         try:
             stats = await db.get_dice_game_stats(q.from_user.id)
-            await q.message.reply_text(
-                f"⭐ STATISTIK MINI GAME\nTotal lemparan: {stats['plays']}\n"
-                f"Menang: {stats['wins']} | Kalah: {stats['losses']}"
-            )
+            credit = await db.get_dice_credit(q.from_user.id)
+            await q.message.reply_text(f"⭐ STATISTIK MINI GAME\\nKredit: Rp{int(credit):,}\\nTotal lemparan: {stats['plays']}\\nMenang: {stats['wins']} | Kalah: {stats['losses']}")
         except Exception:
             log.exception("Gagal memuat statistik mini game")
             await q.message.reply_text("Statistik mini game sedang belum tersedia.")
         return
     if action == "top":
+        await q.answer()
         try:
             ranking = await db.get_dice_game_leaderboard(10)
             if not ranking:
@@ -579,87 +596,76 @@ async def dice_game_cb(update, context):
                 user = await db.get_user(item["user_id"])
                 label = ("@" + user["username"]) if user and user.get("username") else ((user or {}).get("first_name") or str(item["user_id"]))
                 lines.append(f"{i}. {html.escape(str(label))} — {item['wins']} menang")
-            await q.message.reply_text("🏆 TOP PEMAIN MINI GAME\n\n" + "\n".join(lines), parse_mode="HTML")
+            await q.message.reply_text("🏆 TOP PEMAIN MINI GAME\\n\\n" + "\\n".join(lines), parse_mode="HTML")
         except Exception:
             log.exception("Gagal memuat leaderboard mini game")
             await q.message.reply_text("Leaderboard mini game sedang belum tersedia.")
         return
-
-    # Nonaktifkan tombol sebelum proses lempar untuk mengurangi klik ganda.
-    try:
-        await q.edit_message_reply_markup(reply_markup=None)
-    except TelegramError:
-        pass
-
-    choice = "big" if action == "big" else "small"
-    choice_label = "BESAR (4–6)" if choice == "big" else "KECIL (1–3)"
-    # Maksimal 3 animasi dadu untuk setiap tebakan.
-    # Dua dadu pertama menentukan hasil jika kategorinya sama.
-    # Jika berbeda, lempar tepat satu dadu tambahan dan gunakan mayoritas.
-    first_dice_message = await q.message.reply_dice(emoji="🎲")
-    second_dice_message = await q.message.reply_dice(emoji="🎲")
-    dice_values = [first_dice_message.dice.value, second_dice_message.dice.value]
-    categories = ["small" if value <= 3 else "big" for value in dice_values]
-    if categories[0] != categories[1]:
-        third_dice_message = await q.message.reply_dice(emoji="🎲")
-        dice_values.append(third_dice_message.dice.value)
-        categories.append("small" if third_dice_message.dice.value <= 3 else "big")
-    result = "big" if categories.count("big") > categories.count("small") else "small"
-    die1, die2 = dice_values[0], dice_values[1]
-    die3 = dice_values[2] if len(dice_values) == 3 else None
-
-    won = result == choice
-    bonus_paid = False
-    saldo = await db.get_saldo(q.from_user.id)
-    if won:
+    if action == "stake" and len(parts) == 3:
+        await q.answer()
+        if not await callback_access(q, context):
+            return
+        stake = int(parts[2])
+        if stake not in (1000, 2000, 5000, 10000, 20000, 50000, 100000):
+            await q.answer("Nominal tidak valid.", show_alert=True)
+            return
+        choice = context.user_data.get("dice_choice")
+        if choice not in ("big", "small"):
+            await q.message.reply_text("Pilih BESAR atau KECIL terlebih dahulu.")
+            return
+        if context.user_data.get(round_key):
+            await q.answer("Ronde ini sudah diproses.", show_alert=True)
+            return
+        context.user_data[round_key] = True
         try:
-            await db.add_saldo(q.from_user.id, 1200, earning=False)
-            bonus_paid = True
-            saldo = await db.get_saldo(q.from_user.id)
+            await q.edit_message_reply_markup(reply_markup=None)
+        except TelegramError:
+            pass
+        credit = await db.get_dice_credit(q.from_user.id)
+        if int(credit) < stake:
+            context.user_data.pop(round_key, None)
+            await q.message.reply_text(f"Kredit tidak cukup. Saldo Mini Game: Rp{int(credit):,}")
+            return
+        first = await q.message.reply_dice(emoji="🎲")
+        second = await q.message.reply_dice(emoji="🎲")
+        dice_values = [first.dice.value, second.dice.value]
+        categories = ["small" if v <= 3 else "big" for v in dice_values]
+        if categories[0] != categories[1]:
+            third = await q.message.reply_dice(emoji="🎲")
+            dice_values.append(third.dice.value)
+            categories.append("small" if third.dice.value <= 3 else "big")
+        result = "big" if categories.count("big") > categories.count("small") else "small"
+        won = result == choice
+        try:
+            credit = await db.play_dice_credit(q.from_user.id, stake, won)
+            credit = int(credit)
         except Exception:
-            log.exception("Gagal menambahkan bonus dadu untuk user %s", q.from_user.id)
-
-    try:
-        stats = await db.record_dice_game(q.from_user.id, won)
-        total_plays = stats.get("plays")
-    except Exception:
-        log.exception("Gagal menyimpan statistik mini game")
-        total_plays = None
-
-    result_label = "BESAR" if result == "big" else "KECIL"
-    dice_details = [
-        f"Dadu {index}: {value} — {'BESAR' if value >= 4 else 'KECIL'}"
-        for index, value in enumerate(dice_values, 1)
-    ]
-    matching_dice = sum(1 for category in categories if category == choice)
-    if won and bonus_paid:
-        outcome = "🎉 Tebakan BENAR! Bonus +Rp1.200 sudah masuk ke saldo."
-    elif won:
-        outcome = "🎉 Tebakan benar, tetapi bonus belum berhasil diproses. Silakan hubungi admin."
-    elif matching_dice:
-        outcome = (
-            f"ℹ️ Ada {matching_dice} dadu yang sesuai tebakanmu, tetapi hasil akhir ditentukan "
-            f"oleh suara terbanyak. Mayoritas dadu menunjukkan {result_label}, jadi tebakan "
-            "belum menang dan tidak mendapat bonus."
+            log.exception("Gagal memproses kredit dadu")
+            context.user_data.pop(round_key, None)
+            await q.message.reply_text("Ronde gagal diproses. Kredit tidak dipotong; coba lagi.")
+            return
+        try:
+            await db.record_dice_game(q.from_user.id, won)
+        except Exception:
+            log.exception("Gagal menyimpan statistik mini game")
+        result_label = "BESAR" if result == "big" else "KECIL"
+        details = "\\n".join(f"Dadu {i}: {v} — {'BESAR' if v >= 4 else 'KECIL'}" for i, v in enumerate(dice_values, 1))
+        outcome = (f"🎉 BENAR! Kredit bertambah Rp{stake:,} (total pengembalian 2x taruhan)." if won
+                   else f"🙂 Belum tepat. Kredit berkurang Rp{stake:,}.")
+        await q.message.reply_text(
+            f"🎲 HASIL MINI GAME\\n\\n{details}\\n\\nHasil akhir: {result_label}\\n"
+            f"Tebakan: {'BESAR' if choice == 'big' else 'KECIL'}\\nTaruhan virtual: Rp{stake:,}\\n\\n"
+            f"{outcome}\\n🎟️ Saldo kredit Mini Game: Rp{credit:,}\\n"
+            "Kredit ini tidak dapat ditarik dan tidak masuk ke Dompet.",
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton("🔴 BESAR", callback_data="dice:big"),
+                 InlineKeyboardButton("🔵 KECIL", callback_data="dice:small")],
+                [InlineKeyboardButton("🎟️ SALDO POIN", callback_data="dice:balance"),
+                 InlineKeyboardButton("⭐ STATISTIK", callback_data="dice:stats")]
+            ])
         )
-    else:
-        outcome = (
-            f"🙂 Tidak ada dadu yang sesuai tebakanmu. Hasil akhir {result_label}, "
-            "jadi tebakan belum tepat."
-        )
-    stats_line = f"\nTotal lemparan: {total_plays}" if total_plays is not None else ""
-    await q.message.reply_text(
-        f"🎲 HASIL LEMPAR DADU\n\n" + "\n".join(dice_details) + f"\n\nHasil akhir: {result_label}\n"
-        f"Tebakan: {choice_label}\n\n{outcome}\n"
-        f"💰 Saldo sekarang: {rupiah(saldo)}{stats_line}\n"
-        f"🎲 Jumlah dadu: {len(dice_values)} (maksimal 3)",
-        reply_markup=InlineKeyboardMarkup([
-            [InlineKeyboardButton("🔴 BESAR", callback_data="dice:big"),
-             InlineKeyboardButton("🔵 KECIL", callback_data="dice:small")],
-            [InlineKeyboardButton("⭐ POIN SAYA", callback_data="dice:stats"),
-             InlineKeyboardButton("🏆 TOP PEMAIN", callback_data="dice:top")]
-        ])
-    )
+        return
+    await q.answer("Pilihan tidak dikenal.", show_alert=True)
 
 
 async def worktask_cb(update, context):
